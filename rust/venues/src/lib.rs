@@ -1,6 +1,6 @@
 // Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio
 //! ARENA, STADIUM, STUDIO and GATHERING (the XTM's MIX tab; user, 2026-12-06: "like stage I would like arena",
-//! "and stadium", "and studio", "GATHERING … a meeting room"): four more places to mix in, each like the STAGE (apps/stage): sixteen positions, each an MXL
+//! "and stadium", "and studio", "GATHERING … a meeting room"): four more places to mix in, each like the STAGE (Stage.WBSps.ca/rust/stage): sixteen positions, each an MXL
 //! receiver summed to mono; where a position stands is its pan, how tall it stands its level (−60 dB, off, flat on
 //! the floor … +10 dB). What the floor means is the place's own (pan.rs):
 //!
