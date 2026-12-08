@@ -5,7 +5,7 @@
  * is how loud it is"): the M456 STAGE eight modules wide, the M456B POSITION (the one picked) and three M477 MASTERs
  * ("needs 2 more M477"), each its own mix of the stage.
  *
- * stage.ts the TAP client (Stage.WBSps.ca/rust/stage → /api/stage), set.ts the set, faces.ts the modules. Without the TAP: dim.
+ * stage.ts the TAP client (PLACE.STAGE.WBSps.ca/rust/stage → /api/stage), set.ts the set, faces.ts the modules. Without the TAP: dim.
  */
 
 import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../src/modules/insert-rack';

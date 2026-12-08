@@ -1,6 +1,6 @@
 /*! Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio */
 /**
- * The STAGE's client: the TAP does the mixing (Stage.WBSps.ca/rust/stage, /api/stage). Sixteen positions on the set, each a receiver;
+ * The STAGE's client: the TAP does the mixing (PLACE.STAGE.WBSps.ca/rust/stage, /api/stage). Sixteen positions on the set, each a receiver;
  * where it stands its pan (x across −1 … 1, y depth 0 downstage … 1 upstage), how tall its level (−60 off … +10 dB);
  * three M477 masters, each its own mix of the stage (wbs-stage-mix, -2, -3), 2.0 / 4.0 / 5.1.
  *

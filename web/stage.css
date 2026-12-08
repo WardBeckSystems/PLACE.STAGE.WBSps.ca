@@ -1,4 +1,4 @@
-/* STAGE rack (Stage.WBSps.ca): the M456 STAGE eight modules wide, the set filling its face; the M456B POSITION and
+/* STAGE rack (PLACE.STAGE.WBSps.ca): the M456 STAGE eight modules wide, the set filling its face; the M456B POSITION and
    M477 MASTER drawn by the panel kit. The set is black glass in every theme; its floor, lit columns and picked ring
    are --stage-* (a theme may set them; css/themes/<theme>.css), the assigned columns the theme's legend colour. */
 .wbs-mod.st-set { --rack-units: 8; display: flex; flex-direction: column; align-items: center; }
