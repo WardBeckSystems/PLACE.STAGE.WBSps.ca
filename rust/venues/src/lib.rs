@@ -18,10 +18,21 @@
 //!             turning toward the surrounds; the hall a long warm reverb (room.rs Room::hall)
 //!   OPEN FIELD  no walls: panned as the ARENA, late and quieter by how far away it stands (50 m, inverse distance)
 //!
+//! And the SPORTS (the XTM's SPORTS drop-up; user, 2026-12-08: "a bob slaigh run", "tennis", "ping pong", "a gaggle of
+//! sports venues"), each panned as the ARENA round its listener and late by its own size (pan.rs Sport):
+//!
+//!   BOBSLEIGH  the run down the hill past the big curve, 80 m, quieter by distance (from 8 m), outdoors
+//!   TENNIS     centre court from the net, 15 × 22 m to the stands, outdoors
+//!   PING PONG  the table from the umpire's chair, 8 × 6 m, a small hall (more of it at the barriers)
+//!   HOCKEY     the rink from centre ice, 36 × 20 m, the barn a long reverb
+//!   BOXING     the ring from its middle, 14 m round, the arena a long reverb
+//!   SWIMMING   the 50 m pool from over its middle, 30 × 16 m, tiled and live
+//!
 //! Each place one M477 MASTER: FORMAT 2.0 / 4.0 / 5.1 and MASTER LEVEL, its mix wbs-<place>-mix with its own AES67
 //! transmitter. Gains move on a 10 ms ramp and a stadium's delay glides, so a position dragged is never a click.
 //!
-//! GET  /api/arena | /api/stadium | /api/studio | /api/gathering | /api/audience | /api/concerthall | /api/openfield  {venue, positions: [{n, flow, label, x, y, level_db, on, dbfs,
+//! GET  /api/arena | /api/stadium | /api/studio | /api/gathering | /api/audience | /api/concerthall | /api/openfield | /api/bobsleigh | /api/tennis | /api/pingpong | /api/hockey | /api/boxing
+//!      | /api/swimming  {venue, positions: [{n, flow, label, x, y, level_db, on, dbfs,
 //!                  delay_ms}] ×16, master: {format, master_db, channels, out_flow, out_label, out_dbfs}, error,
 //!                  level_range, formats, y_range}
 //! POST the same    {n: 1…16, flow?, x?, y?, level_db?, on?}   or   {master: 1, format?, master_db?}
@@ -105,6 +116,53 @@ pub fn home(v: Venue, n: usize) -> (f64, f64) {
                 k -= xs.len();
             }
             (0.0, 0.5)
+        }
+        // the sports: where the play is
+        Venue::Bobsleigh => {
+            // down the run from the start (far, the top of the hill) round the curve past the listener to the finish
+            const RUN: [(f64, f64); 16] = [
+                (-0.5, 0.82), (-0.25, 0.8), (0.1, 0.72), (0.4, 0.58), (0.45, 0.38), (0.2, 0.25), (-0.05, 0.14), (-0.2, 0.0),
+                (-0.15, -0.14), (0.05, -0.25), (0.3, -0.38), (0.5, -0.55), (0.45, -0.72), (0.2, -0.84), (0.75, 0.2), (-0.7, -0.3),
+            ];
+            RUN[n % 16]
+        }
+        Venue::Tennis => {
+            // the players at the baselines, the umpire, the line judges, then the crowd round the stands
+            const AT: [(f64, f64); 16] = [
+                (0.0, 0.62), (0.0, -0.62), (-0.55, 0.0), (0.55, 0.62), (-0.55, 0.62), (0.55, -0.62), (-0.55, -0.62), (0.6, 0.3),
+                (-0.9, 0.3), (-0.9, -0.3), (0.9, 0.3), (0.9, -0.3), (-0.4, 0.88), (0.4, 0.88), (-0.4, -0.88), (0.4, -0.88),
+            ];
+            AT[n % 16]
+        }
+        Venue::PingPong => {
+            // the players at the ends of the table, the umpire, the coaches, then the crowd round the barriers
+            const AT: [(f64, f64); 16] = [
+                (-0.3, 0.17), (0.3, 0.17), (0.0, -0.15), (-0.55, 0.45), (0.55, 0.45), (-0.85, 0.2), (0.85, 0.2), (-0.85, -0.3),
+                (0.85, -0.3), (-0.5, 0.82), (-0.17, 0.92), (0.17, 0.92), (0.5, 0.82), (-0.5, -0.82), (0.0, -0.9), (0.5, -0.82),
+            ];
+            AT[n % 16]
+        }
+        Venue::Hockey => {
+            // the faceoff, the wingers and the defence, the goalies in their creases, the benches, then the crowd
+            const AT: [(f64, f64); 16] = [
+                (0.0, 0.0), (-0.3, 0.3), (0.3, 0.3), (-0.3, -0.3), (0.3, -0.3), (-0.78, 0.0), (0.78, 0.0), (-0.2, 0.62),
+                (0.2, 0.62), (0.0, -0.62), (-0.55, 0.78), (0.0, 0.92), (0.55, 0.78), (-0.55, -0.78), (0.0, -0.92), (0.55, -0.78),
+            ];
+            AT[n % 16]
+        }
+        // the boxers in the ring, the referee, the corners, then ringside and the crowd round the arena
+        Venue::Boxing => if n < 2 { ring(n, 2, 0.08, 0.25) } else if n < 4 { ring(n - 2, 2, 0.2, 0.125) } else if n < 8 { ring(n - 4, 4, 0.38, 0.125) } else { ring(n - 8, 8, 0.82, 1.0 / 16.0) },
+        Venue::Swimming => {
+            // eight swimmers mid-race, a lane each (the pool across the screen), the starter at the end, then the stands
+            const RACE: [f64; 8] = [0.1, -0.05, 0.2, 0.0, 0.15, -0.1, 0.05, 0.12];
+            if n < 8 {
+                (RACE[n], -0.55 + 0.157 * n as f64)
+            } else if n == 8 {
+                (-0.82, 0.4)
+            } else {
+                let k = n - 9;
+                (-0.45 + 0.3 * (k / 2) as f64, if k % 2 == 0 { 0.88 } else { -0.88 })
+            }
         }
         // the open field: four near the listener, six out on the grass, six far off
         Venue::OpenField => if n < 4 { ring(n, 4, 0.2, 0.125) } else if n < 10 { ring(n - 4, 6, 0.5, 0.0) } else { ring(n - 10, 6, 0.85, 1.0 / 12.0) },
@@ -379,7 +437,7 @@ fn worker(v: Venue) {
     let mut quiet = Instant::now();
     let step = 1.0 - (-1.0 / (RAMP_S * RATE as f64)).exp();
     let glide = 1.0 - (-1.0 / (GLIDE_S * RATE as f64)).exp();
-    let mut room = if v == Venue::ConcertHall { room::Room::hall() } else { room::Room::default() };
+    let mut room = if v.is_hall() { room::Room::hall() } else { room::Room::default() };
     loop {
         let now_rev = rev.load(Ordering::Acquire);
         if now_rev != seen {
@@ -449,7 +507,7 @@ fn worker(v: Venue) {
                 }
                 let k = p.gain() * distance_gain(v, p.x, p.y);
                 let target: Vec<f64> = pan::pan(v, &format, p.x, p.y).into_iter().map(|g| g * k).collect();
-                let rs = pan::room_send(v, p.y) * k;
+                let rs = pan::room_send(v, p.x, p.y) * k;
                 // a late position (stadium, open field) still rings out of its line after its source has gone quiet
                 let silent = blk.is_empty() && (!v.is_late() || p.line.is_empty());
                 if silent {
@@ -473,7 +531,7 @@ fn worker(v: Venue) {
                     }
                     p.g[c] = x;
                 }
-                if v.is_room() {
+                if v.has_room() {
                     let mut x = p.room;
                     for (o, s) in send.iter_mut().zip(&src) {
                         x += (rs - x) * step;
@@ -482,7 +540,7 @@ fn worker(v: Venue) {
                     p.room = x;
                 }
             }
-            if v.is_room() {
+            if v.has_room() {
                 // the room all round: the fronts half, the surrounds whole (2.0: both sides whole)
                 let (wl, wr) = room.run(&send);
                 let put = |c: usize, w: &[f64], k: f64, mix: &mut Vec<Vec<f64>>| {

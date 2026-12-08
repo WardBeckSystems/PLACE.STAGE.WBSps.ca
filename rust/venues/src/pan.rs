@@ -36,9 +36,42 @@ pub enum Venue {
     /// the middle, panned as the ARENA, and how far away a position stands is how late (sound across 50 m of grass at
     /// 343 m/s) and how quiet (the inverse distance from 5 m: the edge of the field 20 dB down) it is heard.
     OpenField,
+    // The SPORTS (user, 2026-12-08: "I would like a bob slaigh run", "I would like tennis", "I would like ping pong",
+    // "a gaggle of sports venues"): every one panned as the ARENA round its listener, late by how far away a position
+    // stands across the venue's own size (Sport), the outdoor ones quieter by distance, the indoor ones in their room.
+    /// A bobsleigh run down a snowy hill, the listener at the big curve half way down: 80 m all round, quieter by
+    /// distance (from 8 m), no room.
+    Bobsleigh,
+    /// A centre court: the listener at the net (the umpire's ear), the court running away into the screen; 15 × 22 m
+    /// to the stands, open sky.
+    Tennis,
+    /// A table tennis hall: the listener beside the table (the umpire), 8 × 6 m to the barriers, a small hall.
+    PingPong,
+    /// An ice rink in its barn: the listener at centre ice, the rink across the screen; 36 × 20 m to the stands, the
+    /// barn a long reverb.
+    Hockey,
+    /// A boxing ring in an arena: the listener in the middle of the ring (the referee's ear), 14 m all round to the back rows, the arena a long reverb.
+    Boxing,
+    /// A 50 m pool in its natatorium, across the screen: the listener over the middle of the pool (the mic on the
+    /// wire); 30 × 16 m, tiled and live.
+    Swimming,
 }
 
-pub const VENUES: [Venue; 7] = [Venue::Arena, Venue::Stadium, Venue::Studio, Venue::Gathering, Venue::Audience, Venue::ConcertHall, Venue::OpenField];
+pub const VENUES: [Venue; 13] = [
+    Venue::Arena, Venue::Stadium, Venue::Studio, Venue::Gathering, Venue::Audience, Venue::ConcertHall, Venue::OpenField,
+    Venue::Bobsleigh, Venue::Tennis, Venue::PingPong, Venue::Hockey, Venue::Boxing, Venue::Swimming,
+];
+
+/// A sports venue's size and sound: half its size across (x) and into the screen (y), metres (how late); the distance
+/// the level is measured at (0: not quieter by distance); how much of the room at the centre and at the edge (None:
+/// outdoors); whether the room is the long hall.
+#[derive(Clone, Copy, Debug)]
+pub struct Sport {
+    pub half: (f64, f64),
+    pub near: f64,
+    pub room: Option<(f64, f64)>,
+    pub hall: bool,
+}
 
 impl Venue {
     pub fn key(self) -> &'static str {
@@ -50,6 +83,12 @@ impl Venue {
             Venue::Audience => "audience",
             Venue::ConcertHall => "concerthall",
             Venue::OpenField => "openfield",
+            Venue::Bobsleigh => "bobsleigh",
+            Venue::Tennis => "tennis",
+            Venue::PingPong => "pingpong",
+            Venue::Hockey => "hockey",
+            Venue::Boxing => "boxing",
+            Venue::Swimming => "swimming",
         }
     }
     pub fn name(self) -> &'static str {
@@ -61,7 +100,34 @@ impl Venue {
             Venue::Audience => "STUDIO AUDIENCE",
             Venue::ConcertHall => "CONCERT HALL",
             Venue::OpenField => "OPEN FIELD",
+            Venue::Bobsleigh => "BOBSLEIGH",
+            Venue::Tennis => "TENNIS",
+            Venue::PingPong => "PING PONG",
+            Venue::Hockey => "HOCKEY",
+            Venue::Boxing => "BOXING",
+            Venue::Swimming => "SWIMMING",
         }
+    }
+    /// The sports venues' size and sound (None: not a sport).
+    pub fn sport(self) -> Option<Sport> {
+        let s = |w, d, near, room, hall| Some(Sport { half: (w, d), near, room, hall });
+        match self {
+            Venue::Bobsleigh => s(80.0, 80.0, 8.0, None, false),
+            Venue::Tennis => s(15.0, 22.0, 0.0, None, false),
+            Venue::PingPong => s(8.0, 6.0, 0.0, Some((0.12, 0.45)), false),
+            Venue::Hockey => s(36.0, 20.0, 0.0, Some((0.2, 0.5)), true),
+            Venue::Boxing => s(14.0, 14.0, 0.0, Some((0.12, 0.5)), true),
+            Venue::Swimming => s(30.0, 16.0, 0.0, Some((0.3, 0.6)), true),
+            _ => None,
+        }
+    }
+    /// Heard with a room: the rooms, and the indoor sports.
+    pub fn has_room(self) -> bool {
+        self.is_room() || self.sport().is_some_and(|s| s.room.is_some())
+    }
+    /// The room is the long hall (room.rs Room::hall): the concert hall, the barns.
+    pub fn is_hall(self) -> bool {
+        self == Venue::ConcertHall || self.sport().is_some_and(|s| s.hall)
     }
     /// The rooms (studio, gathering): x across, y from the front back; the round venues centred.
     pub fn is_room(self) -> bool {
@@ -69,7 +135,7 @@ impl Venue {
     }
     /// Heard late by how far away it stands (the stadium, the open field).
     pub fn is_late(self) -> bool {
-        matches!(self, Venue::Stadium | Venue::OpenField)
+        matches!(self, Venue::Stadium | Venue::OpenField) || self.sport().is_some()
     }
     /// The format a place starts in: the small rooms stereo, the big places 5.1.
     pub fn format0(self) -> &'static str {
@@ -176,6 +242,7 @@ pub fn pan(venue: Venue, format: &str, x: f64, y: f64) -> Vec<f64> {
     let (x, y) = venue.clamp(x, y);
     match venue {
         Venue::Arena | Venue::Stadium | Venue::OpenField => round(format, x, y),
+        Venue::Bobsleigh | Venue::Tennis | Venue::PingPong | Venue::Hockey | Venue::Boxing | Venue::Swimming => round(format, x, y),
         Venue::Studio => front(format, x),
         Venue::Gathering => behind(format, x, ((y - 0.25) / 0.75).clamp(0.0, 1.0) * FRAC_PI_4),
         Venue::Audience => behind(format, x, ((y - 0.3) / 0.7).clamp(0.0, 1.0) * PI / 3.0),
@@ -210,7 +277,7 @@ pub fn delay_s(venue: Venue, x: f64, y: f64) -> f64 {
     match venue {
         Venue::Stadium => (x * FIELD.0).hypot(y * FIELD.1) / SOUND_MS,
         Venue::OpenField => x.hypot(y) * OPEN.0 / SOUND_MS,
-        _ => 0.0,
+        _ => venue.sport().map_or(0.0, |s| (x * s.half.0).hypot(y * s.half.1) / SOUND_MS),
     }
 }
 
@@ -219,16 +286,24 @@ pub const OPEN: (f64, f64) = (50.0, 5.0);
 /// How loud a position is for how far away it stands: the open field by the inverse distance (from 5 m: the edge
 /// 20 dB down); everywhere else 1.
 pub fn distance_gain(venue: Venue, x: f64, y: f64) -> f64 {
-    if venue != Venue::OpenField {
-        return 1.0;
-    }
     let (x, y) = venue.clamp(x, y);
-    OPEN.1 / (x.hypot(y) * OPEN.0).max(OPEN.1)
+    if venue == Venue::OpenField {
+        return OPEN.1 / (x.hypot(y) * OPEN.0).max(OPEN.1);
+    }
+    match venue.sport() {
+        Some(s) if s.near > 0.0 => s.near / (x * s.half.0).hypot(y * s.half.1).max(s.near),
+        _ => 1.0,
+    }
 }
 
 /// The rooms: how much of the room a position at depth `y` sends (the STUDIO: 0 at the mics, the most at the back
-/// wall; the GATHERING: the table a little, the back row the most).
-pub fn room_send(venue: Venue, y: f64) -> f64 {
+/// wall; the GATHERING: the table a little, the back row the most); the indoor sports by how far out from the
+/// listener it stands (x, y).
+pub fn room_send(venue: Venue, x: f64, y: f64) -> f64 {
+    if let Some(Sport { room: Some((a, b)), .. }) = venue.sport() {
+        let (x, y) = venue.clamp(x, y);
+        return a + (b - a) * x.hypot(y);
+    }
     match venue {
         Venue::Studio => 0.7 * y.clamp(0.0, 1.0),
         Venue::Gathering => 0.12 + 0.48 * y.clamp(0.0, 1.0),
@@ -295,7 +370,7 @@ mod tests {
         assert_eq!(delay_s(Venue::Stadium, 0.0, 0.0), 0.0);
         assert!((delay_s(Venue::Stadium, 1.0, 0.0) - 60.0 / 343.0).abs() < 1e-9);
         assert_eq!(delay_s(Venue::Arena, 1.0, 0.0), 0.0);
-        assert!(room_send(Venue::Studio, 1.0) > room_send(Venue::Studio, 0.2));
+        assert!(room_send(Venue::Studio, 0.0, 1.0) > room_send(Venue::Studio, 0.0, 0.2));
     }
 
     #[test]
@@ -305,11 +380,33 @@ mod tests {
         let g = pan(Venue::ConcertHall, "5.1", 0.0, 0.2);
         assert!(near(g[2], 1.0) && g[4] == 0.0, "{g:?}");
         assert!(pan(Venue::ConcertHall, "4.0", -1.0, 1.0)[2] > 0.5);
-        assert!(room_send(Venue::ConcertHall, 0.0) > room_send(Venue::ConcertHall, 0.45));
+        assert!(room_send(Venue::ConcertHall, 0.0, 0.0) > room_send(Venue::ConcertHall, 0.0, 0.45));
         // the open field: late and quiet far away, full at the listener
         assert!(near(delay_s(Venue::OpenField, 1.0, 0.0), 50.0 / 343.0));
         assert!(near(distance_gain(Venue::OpenField, 0.0, 0.05), 1.0));
         assert!(near(distance_gain(Venue::OpenField, 0.0, 1.0), 0.1));
         assert!(near(distance_gain(Venue::Arena, 1.0, 0.0), 1.0));
+    }
+
+    #[test]
+    fn the_sports() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        // the bobsleigh run: late and quiet at the top of the hill, full at the curve
+        assert!(near(delay_s(Venue::Bobsleigh, 0.0, 1.0), 80.0 / 343.0));
+        assert!(near(distance_gain(Venue::Bobsleigh, 0.0, 0.05), 1.0));
+        assert!(near(distance_gain(Venue::Bobsleigh, 1.0, 0.0), 0.1));
+        // the tennis court: the far baseline ahead, late, no room, no distance loss
+        assert!(near(pan(Venue::Tennis, "5.1", 0.0, 1.0)[2], 1.0));
+        assert!(near(delay_s(Venue::Tennis, 0.0, 1.0), 22.0 / 343.0));
+        assert!(!Venue::Tennis.has_room() && near(distance_gain(Venue::Tennis, 0.0, 1.0), 1.0));
+        // the barns ring, more at the edge
+        for v in [Venue::PingPong, Venue::Hockey, Venue::Boxing, Venue::Swimming] {
+            assert!(v.has_room() && room_send(v, 1.0, 0.0) > room_send(v, 0.0, 0.0), "{v:?}");
+        }
+        assert!(Venue::Hockey.is_hall() && !Venue::PingPong.is_hall());
+        // every late venue fits the line
+        for v in VENUES {
+            assert!(delay_s(v, 1.0, 0.0).max(delay_s(v, 0.0, 1.0)) < 0.25, "{v:?}");
+        }
     }
 }
