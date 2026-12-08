@@ -1,6 +1,6 @@
 [package]
 name = "wbs-venues"
-description = "ARENA, STADIUM and STUDIO (the XTM's MIX tab): like the STAGE, a 3D place of positions where each stands its pan and how tall its level, mixed to 2.0 / 4.0 / 5.1 over MXL flows"
+description = "ARENA, STADIUM, STUDIO, GATHERING, STUDIO AUDIENCE, CONCERT HALL and OPEN FIELD (the XTM's PLACEMENT): like the STAGE, a 3D place of positions where each stands its pan and how tall its level, mixed to 2.0 / 4.0 / 5.1 over MXL flows"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

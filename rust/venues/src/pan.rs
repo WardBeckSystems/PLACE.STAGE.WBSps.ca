@@ -27,9 +27,18 @@ pub enum Venue {
     /// (y 0.35 … 1), heard from the set: the further up the risers the more in the surrounds (the top tier three
     /// quarters there) and the more of the room.
     Audience,
+    /// A concert hall (user, 2026-12-08: "a concert hall so orchestra on stage then audience"): the orchestra on the
+    /// stage up front (y 0 the back of the stage … 0.45 its lip, across = L … R on the fronts, the further upstage the
+    /// more of the hall), the audience in the stalls behind (y 0.5 … 1), heard from the best seat: the further back the
+    /// more in the surrounds and the more of the hall. The hall a long, warm reverb (room.rs Room::hall).
+    ConcertHall,
+    /// An open field (user, 2026-12-08: "another placement called open field"): no walls, no room; the listener in
+    /// the middle, panned as the ARENA, and how far away a position stands is how late (sound across 50 m of grass at
+    /// 343 m/s) and how quiet (the inverse distance from 5 m: the edge of the field 20 dB down) it is heard.
+    OpenField,
 }
 
-pub const VENUES: [Venue; 5] = [Venue::Arena, Venue::Stadium, Venue::Studio, Venue::Gathering, Venue::Audience];
+pub const VENUES: [Venue; 7] = [Venue::Arena, Venue::Stadium, Venue::Studio, Venue::Gathering, Venue::Audience, Venue::ConcertHall, Venue::OpenField];
 
 impl Venue {
     pub fn key(self) -> &'static str {
@@ -39,6 +48,8 @@ impl Venue {
             Venue::Studio => "studio",
             Venue::Gathering => "gathering",
             Venue::Audience => "audience",
+            Venue::ConcertHall => "concerthall",
+            Venue::OpenField => "openfield",
         }
     }
     pub fn name(self) -> &'static str {
@@ -48,11 +59,21 @@ impl Venue {
             Venue::Studio => "STUDIO",
             Venue::Gathering => "GATHERING",
             Venue::Audience => "STUDIO AUDIENCE",
+            Venue::ConcertHall => "CONCERT HALL",
+            Venue::OpenField => "OPEN FIELD",
         }
     }
     /// The rooms (studio, gathering): x across, y from the front back; the round venues centred.
     pub fn is_room(self) -> bool {
-        matches!(self, Venue::Studio | Venue::Gathering | Venue::Audience)
+        matches!(self, Venue::Studio | Venue::Gathering | Venue::Audience | Venue::ConcertHall)
+    }
+    /// Heard late by how far away it stands (the stadium, the open field).
+    pub fn is_late(self) -> bool {
+        matches!(self, Venue::Stadium | Venue::OpenField)
+    }
+    /// The format a place starts in: the small rooms stereo, the big places 5.1.
+    pub fn format0(self) -> &'static str {
+        if matches!(self, Venue::Studio | Venue::Gathering | Venue::Audience) { "2.0" } else { "5.1" }
     }
     /// The depth's range (y): round venues are centred, the rooms run from the front back.
     pub fn y_range(self) -> [f64; 2] {
@@ -154,10 +175,12 @@ fn front(format: &str, x: f64) -> Vec<f64> {
 pub fn pan(venue: Venue, format: &str, x: f64, y: f64) -> Vec<f64> {
     let (x, y) = venue.clamp(x, y);
     match venue {
-        Venue::Arena | Venue::Stadium => round(format, x, y),
+        Venue::Arena | Venue::Stadium | Venue::OpenField => round(format, x, y),
         Venue::Studio => front(format, x),
         Venue::Gathering => behind(format, x, ((y - 0.25) / 0.75).clamp(0.0, 1.0) * FRAC_PI_4),
         Venue::Audience => behind(format, x, ((y - 0.3) / 0.7).clamp(0.0, 1.0) * PI / 3.0),
+        // the stage on the fronts; the stalls from the best seat (0.6) back, the back row two thirds in the surrounds
+        Venue::ConcertHall => behind(format, x, ((y - 0.6) / 0.4).clamp(0.0, 1.0) * (PI / 3.0) * 0.82),
     }
 }
 
@@ -183,11 +206,24 @@ pub const FIELD: (f64, f64) = (60.0, 40.0);
 pub const SOUND_MS: f64 = 343.0;
 /// How late a stadium position is heard, seconds (at the far end of the bowl about 0.17 s).
 pub fn delay_s(venue: Venue, x: f64, y: f64) -> f64 {
-    if venue != Venue::Stadium {
-        return 0.0;
+    let (x, y) = venue.clamp(x, y);
+    match venue {
+        Venue::Stadium => (x * FIELD.0).hypot(y * FIELD.1) / SOUND_MS,
+        Venue::OpenField => x.hypot(y) * OPEN.0 / SOUND_MS,
+        _ => 0.0,
+    }
+}
+
+/// The OPEN FIELD: its radius and the distance the level is measured at, metres.
+pub const OPEN: (f64, f64) = (50.0, 5.0);
+/// How loud a position is for how far away it stands: the open field by the inverse distance (from 5 m: the edge
+/// 20 dB down); everywhere else 1.
+pub fn distance_gain(venue: Venue, x: f64, y: f64) -> f64 {
+    if venue != Venue::OpenField {
+        return 1.0;
     }
     let (x, y) = venue.clamp(x, y);
-    (x * FIELD.0).hypot(y * FIELD.1) / SOUND_MS
+    OPEN.1 / (x.hypot(y) * OPEN.0).max(OPEN.1)
 }
 
 /// The rooms: how much of the room a position at depth `y` sends (the STUDIO: 0 at the mics, the most at the back
@@ -197,6 +233,11 @@ pub fn room_send(venue: Venue, y: f64) -> f64 {
         Venue::Studio => 0.7 * y.clamp(0.0, 1.0),
         Venue::Gathering => 0.12 + 0.48 * y.clamp(0.0, 1.0),
         Venue::Audience => 0.08 + 0.6 * y.clamp(0.0, 1.0),
+        // the hall: upstage further from the listener, more hall; the stalls more the further back
+        Venue::ConcertHall => {
+            let y = y.clamp(0.0, 1.0);
+            if y < 0.5 { 0.42 - 0.4 * y } else { 0.25 + 0.5 * (y - 0.5) }
+        }
         _ => 0.0,
     }
 }
@@ -255,5 +296,20 @@ mod tests {
         assert!((delay_s(Venue::Stadium, 1.0, 0.0) - 60.0 / 343.0).abs() < 1e-9);
         assert_eq!(delay_s(Venue::Arena, 1.0, 0.0), 0.0);
         assert!(room_send(Venue::Studio, 1.0) > room_send(Venue::Studio, 0.2));
+    }
+
+    #[test]
+    fn the_concert_hall_and_the_open_field() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        // the orchestra on the fronts, the back of the stalls in the surrounds, upstage more hall than the lip
+        let g = pan(Venue::ConcertHall, "5.1", 0.0, 0.2);
+        assert!(near(g[2], 1.0) && g[4] == 0.0, "{g:?}");
+        assert!(pan(Venue::ConcertHall, "4.0", -1.0, 1.0)[2] > 0.5);
+        assert!(room_send(Venue::ConcertHall, 0.0) > room_send(Venue::ConcertHall, 0.45));
+        // the open field: late and quiet far away, full at the listener
+        assert!(near(delay_s(Venue::OpenField, 1.0, 0.0), 50.0 / 343.0));
+        assert!(near(distance_gain(Venue::OpenField, 0.0, 0.05), 1.0));
+        assert!(near(distance_gain(Venue::OpenField, 0.0, 1.0), 0.1));
+        assert!(near(distance_gain(Venue::Arena, 1.0, 0.0), 1.0));
     }
 }

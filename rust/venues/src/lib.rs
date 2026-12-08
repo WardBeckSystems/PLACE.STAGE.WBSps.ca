@@ -1,6 +1,7 @@
 // Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio
-//! ARENA, STADIUM, STUDIO and GATHERING (the XTM's MIX tab; user, 2026-12-06: "like stage I would like arena",
-//! "and stadium", "and studio", "GATHERING … a meeting room"): four more places to mix in, each like the STAGE (PLACE.STAGE.WBSps.ca/rust/stage): sixteen positions, each an MXL
+//! ARENA, STADIUM, STUDIO, GATHERING, STUDIO AUDIENCE, CONCERT HALL and OPEN FIELD (the XTM's PLACEMENT drop-up;
+//! user, 2026-12-06: "like stage I would like arena", "and stadium", "and studio", "GATHERING … a meeting room";
+//! 2026-12-08: "a concert hall so orchestra on stage then audience", "another placement called open field"): more places to mix in, each like the STAGE (PLACE.STAGE.WBSps.ca/rust/stage): sixteen positions, each an MXL
 //! receiver summed to mono; where a position stands is its pan, how tall it stands its level (−60 dB, off, flat on
 //! the floor … +10 dB). What the floor means is the place's own (pan.rs):
 //!
@@ -13,11 +14,14 @@
 //!             turning toward the surrounds and into the room the higher it sits
 //!   GATHERING a meeting room: three presenters at the table on the fronts, the audience in rows behind turning
 //!             toward the surrounds and into the room (room.rs) the further back it sits
+//!   CONCERT HALL  the orchestra on the stage on the fronts (upstage more hall), the stalls behind the best seat
+//!             turning toward the surrounds; the hall a long warm reverb (room.rs Room::hall)
+//!   OPEN FIELD  no walls: panned as the ARENA, late and quieter by how far away it stands (50 m, inverse distance)
 //!
 //! Each place one M477 MASTER: FORMAT 2.0 / 4.0 / 5.1 and MASTER LEVEL, its mix wbs-<place>-mix with its own AES67
 //! transmitter. Gains move on a 10 ms ramp and a stadium's delay glides, so a position dragged is never a click.
 //!
-//! GET  /api/arena | /api/stadium | /api/studio | /api/gathering | /api/audience  {venue, positions: [{n, flow, label, x, y, level_db, on, dbfs,
+//! GET  /api/arena | /api/stadium | /api/studio | /api/gathering | /api/audience | /api/concerthall | /api/openfield  {venue, positions: [{n, flow, label, x, y, level_db, on, dbfs,
 //!                  delay_ms}] ×16, master: {format, master_db, channels, out_flow, out_label, out_dbfs}, error,
 //!                  level_range, formats, y_range}
 //! POST the same    {n: 1…16, flow?, x?, y?, level_db?, on?}   or   {master: 1, format?, master_db?}
@@ -26,7 +30,7 @@
 mod pan;
 mod plugin;
 mod room;
-pub use pan::{channels_of, delay_s, direction, room_send, Venue, VENUES};
+pub use pan::{channels_of, delay_s, direction, distance_gain, room_send, Venue, VENUES};
 pub use plugin::plug;
 
 use serde_json::{json, Map, Value};
@@ -92,6 +96,26 @@ pub fn home(v: Venue, n: usize) -> (f64, f64) {
                 (0.5, &[-0.6, -0.2, 0.2, 0.6]),
                 (0.7, &[-0.6, -0.2, 0.2, 0.6]),
                 (0.9, &[-0.6, -0.2, 0.2, 0.6]),
+            ];
+            let mut k = n;
+            for (y, xs) in ROWS {
+                if k < xs.len() {
+                    return (xs[k], y);
+                }
+                k -= xs.len();
+            }
+            (0.0, 0.5)
+        }
+        // the open field: four near the listener, six out on the grass, six far off
+        Venue::OpenField => if n < 4 { ring(n, 4, 0.2, 0.125) } else if n < 10 { ring(n - 4, 6, 0.5, 0.0) } else { ring(n - 10, 6, 0.85, 1.0 / 12.0) },
+        // the orchestra in its arcs (strings at the lip, winds behind, brass and timpani at the back), then the stalls
+        Venue::ConcertHall => {
+            const ROWS: [(f64, &[f64]); 5] = [
+                (0.38, &[-0.75, -0.45, -0.15, 0.15, 0.45, 0.75]),
+                (0.22, &[-0.45, -0.15, 0.15, 0.45]),
+                (0.06, &[-0.3, 0.3]),
+                (0.66, &[-0.5, 0.5]),
+                (0.88, &[-0.5, 0.5]),
             ];
             let mut k = n;
             for (y, xs) in ROWS {
@@ -169,12 +193,12 @@ fn idx(v: Venue) -> usize {
 }
 
 fn place(v: Venue) -> &'static Mutex<Place> {
-    static P: OnceLock<[Mutex<Place>; 5]> = OnceLock::new();
+    static P: OnceLock<[Mutex<Place>; VENUES.len()]> = OnceLock::new();
     &P.get_or_init(|| {
         VENUES.map(|v| {
             Mutex::new(Place {
                 positions: (0..POSITIONS).map(|n| Position::new(v, n)).collect(),
-                master: Master { format: if v.is_room() { "2.0".into() } else { "5.1".into() }, master_db: 0.0, g: 0.0, peak: Vec::new(), out: None },
+                master: Master { format: v.format0().into(), master_db: 0.0, g: 0.0, peak: Vec::new(), out: None },
                 error: String::new(),
             })
         })
@@ -182,7 +206,7 @@ fn place(v: Venue) -> &'static Mutex<Place> {
 }
 
 /// bumped on a change of any receiver in a place: its worker opens them again
-static REV: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static REV: [AtomicU64; VENUES.len()] = [const { AtomicU64::new(0) }; VENUES.len()];
 
 fn db(v: &[f32]) -> Vec<f64> {
     v.iter().map(|p| if *p > 1e-6 { (20.0 * p.log10() as f64 * 10.0).round() / 10.0 } else { -120.0 }).collect()
@@ -355,7 +379,7 @@ fn worker(v: Venue) {
     let mut quiet = Instant::now();
     let step = 1.0 - (-1.0 / (RAMP_S * RATE as f64)).exp();
     let glide = 1.0 - (-1.0 / (GLIDE_S * RATE as f64)).exp();
-    let mut room = room::Room::default();
+    let mut room = if v == Venue::ConcertHall { room::Room::hall() } else { room::Room::default() };
     loop {
         let now_rev = rev.load(Ordering::Acquire);
         if now_rev != seen {
@@ -423,11 +447,11 @@ fn worker(v: Venue) {
                 if blk.is_empty() {
                     p.peak.clear();
                 }
-                let k = p.gain();
+                let k = p.gain() * distance_gain(v, p.x, p.y);
                 let target: Vec<f64> = pan::pan(v, &format, p.x, p.y).into_iter().map(|g| g * k).collect();
                 let rs = pan::room_send(v, p.y) * k;
-                // a stadium position still rings out of its line after its source has gone quiet
-                let silent = blk.is_empty() && (v != Venue::Stadium || p.line.is_empty());
+                // a late position (stadium, open field) still rings out of its line after its source has gone quiet
+                let silent = blk.is_empty() && (!v.is_late() || p.line.is_empty());
                 if silent {
                     continue;
                 }
@@ -435,7 +459,7 @@ fn worker(v: Venue) {
                 if !blk.is_empty() {
                     peaks(&[blk.iter().map(|x| *x as f32).collect::<Vec<f32>>()], &mut p.peak);
                 }
-                let src = if v == Venue::Stadium { delayed(p, &x0, delay_s(v, p.x, p.y) * RATE as f64, glide) } else { x0 };
+                let src = if v.is_late() { delayed(p, &x0, delay_s(v, p.x, p.y) * RATE as f64, glide) } else { x0 };
                 p.g.resize(ch, 0.0);
                 for (c, (bus, tg)) in mix.iter_mut().zip(&target).enumerate() {
                     let mut x = p.g[c];
