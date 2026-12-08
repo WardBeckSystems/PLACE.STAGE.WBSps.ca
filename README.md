@@ -1,0 +1,22 @@
+# Stage.WBSps.ca
+
+The **STAGE** of the Ward-Beck XTM (the footer's PLACEMENT drop-up): a 3D set with sixteen positions, the M456 Dual
+Mixdown's job done as a picture. Where a position stands is its pan (across = left … right, depth = front …
+surround), how tall it stands is how loud (flat = OFF … +10 dB). The rack: the STAGE (M456, eight wide), the
+POSITION picked (M456B) and three M477 masters; one mix, `wbs-stage-mix`, 2.0 / 4.0 / 5.1.
+
+## Layout
+
+The face and the engine go together, one repo:
+
+| | |
+|---|---|
+| `web/` | the STAGE's face, mounted in [XTM.WBSps.ca](https://github.com/WardBeckSystems/XTM.WBSps.ca) as `Stage.WBSps.ca/` |
+| `rust/stage/` | the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) plugin for the STAGE (crate `wbs-stage`, `/api/stage`) |
+| `rust/venues/` | the Tap plugin for the places mixed like it (crate `wbs-venues`, `/api/arena`, `/api/stadium`, `/api/studio`, `/api/gathering`, `/api/audience`): their faces are [Arena](https://github.com/WardBeckSystems/Arena.WBSps.ca), [Stadium](https://github.com/WardBeckSystems/Stadium.WBSps.ca), [Studio](https://github.com/WardBeckSystems/Studio.WBSps.ca), [Gathering](https://github.com/WardBeckSystems/Gathering.WBSps.ca) and [StudioAudience](https://github.com/WardBeckSystems/StudioAudience.WBSps.ca) |
+
+Both crates are mounted in the Tap as `modules/Stage.WBSps.ca/` and built in its workspace (they plug into the Tap's
+`plugin/` contract).
+
+Copyright (c) 2026 Ward-Beck Systems (Ward-Beck.com - Ward-Beck.ca). All rights reserved.
+Copyright (c) 2016 Tony Kuzub. All rights reserved.

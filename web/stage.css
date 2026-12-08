@@ -1,0 +1,12 @@
+/* STAGE rack (Stage.WBSps.ca): the M456 STAGE eight modules wide, the set filling its face; the M456B POSITION and
+   M477 MASTER drawn by the panel kit. The set is black glass in every theme; its floor, lit columns and picked ring
+   are --stage-* (a theme may set them; css/themes/<theme>.css), the assigned columns the theme's legend colour. */
+.wbs-mod.st-set { --rack-units: 8; display: flex; flex-direction: column; align-items: center; }
+.st-set .st-screen { flex: 1 1 auto; min-height: 0; width: 96%; display: flex; }
+.st-set .st-screen canvas {
+  flex: 1 1 auto; width: 100%; height: 100%; box-sizing: border-box; border-radius: 3px; border: 2px solid #0b0c0e; touch-action: none;
+  background: var(--stage-screen, #050608);
+}
+.st-name { display: block; width: 100%; height: 16px; cursor: pointer; }
+/* the M477 whose speakers the set shows: its name lit (if it glows it goes) */
+.st-mod.st-shown .wbs-mod-does { color: var(--wbs-legend, #ea580c); text-shadow: 0 0 6px var(--wbs-legend, #ea580c); }
