@@ -40,7 +40,7 @@
 //!      | /api/swimming  {venue, positions: [{n, flow, label, x, y, level_db, on, dbfs,
 //!                  delay_ms}] ×16, master: {format, master_db, channels, out_flow, out_label, out_dbfs}, error,
 //!                  level_range, formats, y_range}
-//! POST the same    {n: 1…16, flow?, x?, y?, level_db?, on?}   or   {master: 1, format?, master_db?}
+//! POST the same    {n: 1…16, flow?, x?, y?, z?: −1…1, level_db?, on?}   or   {master: 1, format?, master_db?}
 //!      /api/sports | /api/places also {pick: {key, name, half: [w, d] m, near m, room: [a, b] | null, hall, late,
 //!                  home: [[x, y]] ×16}}; their GET says {pick: {key, name}}
 //! Kept in venues.json beside the log.
@@ -225,6 +225,9 @@ struct Position {
     label: String,
     x: f64,
     y: f64,
+    /// PULL, the height it stands: −1 down … +1 up (user, 2026-12-09: "PULL is not pulling the mic away from the floor
+    /// or the tower of sound"); the M470F's PULL, carried for an immersive mix, no gain here
+    z: f64,
     level_db: f64,
     on: bool,
     peak: Vec<f32>,
@@ -240,7 +243,7 @@ struct Position {
 impl Position {
     fn new(v: Venue, n: usize) -> Position {
         let (x, y) = home(v, n);
-        Position { flow: String::new(), label: String::new(), x, y, level_db: 0.0, on: true, peak: Vec::new(), g: Vec::new(), room: 0.0, line: Vec::new(), w: 0, late: 0.0 }
+        Position { flow: String::new(), label: String::new(), x, y, z: 0.0, level_db: 0.0, on: true, peak: Vec::new(), g: Vec::new(), room: 0.0, line: Vec::new(), w: 0, late: 0.0 }
     }
     fn gain(&self) -> f64 {
         if self.on { level_gain(self.level_db) } else { 0.0 }
@@ -294,7 +297,7 @@ pub fn status(v: Venue) -> Value {
         .positions
         .iter()
         .enumerate()
-        .map(|(k, p)| json!({"n": k + 1, "flow": p.flow, "label": p.label, "x": p.x, "y": p.y, "level_db": p.level_db, "on": p.on,
+        .map(|(k, p)| json!({"n": k + 1, "flow": p.flow, "label": p.label, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on,
             "dbfs": db(&p.peak), "delay_ms": (delay_s(v, p.x, p.y) * 10_000.0).round() / 10.0}))
         .collect();
     let m = &s.master;
@@ -386,6 +389,9 @@ pub fn post(v: Venue, d: &Map<String, Value>) -> Result<Value, String> {
             y = b;
         }
         (p.x, p.y) = v.clamp(x, y);
+        if let Some(z) = num(d, "z", [-1.0, 1.0])? {
+            p.z = z;
+        }
         if let Some(l) = num(d, "level_db", LEVEL_RANGE)? {
             p.level_db = l;
         }
@@ -651,7 +657,7 @@ fn save() {
         let s = lock(place(v));
         let mut o = json!({
             "master": {"format": s.master.format, "master_db": s.master.master_db},
-            "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>(),
+            "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>(),
         });
         if let Some(p) = picked(v) {
             o["pick"] = json!({"key": p.key, "name": p.name, "half": [p.sport.half.0, p.sport.half.1], "near": p.sport.near,
@@ -698,6 +704,7 @@ fn restore() {
                 let p = &mut s.positions[k];
                 p.flow = q.get("flow").and_then(Value::as_str).unwrap_or_default().to_string();
                 (p.x, p.y) = v.clamp(f(q, "x", hx), f(q, "y", hy));
+                p.z = f(q, "z", 0.0).clamp(-1.0, 1.0);
                 p.level_db = f(q, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
                 p.on = q.get("on").and_then(Value::as_bool).unwrap_or(true);
             }
