@@ -52,7 +52,7 @@ class StageClient {
 
   onChange(cb: () => void): void { this.listeners.add(cb); }
   private emit(): void { this.listeners.forEach((cb) => cb()); }
-  watch(el: Element): void { this.timer.watch(el); }
+  watch(el: Element): () => void { return this.timer.watch(el); }
 
   pos(n: number): Pos { return this.s.positions[n - 1] ?? freshPos(n - 1); }
   master(n: number): Master { return this.s.masters[n - 1] ?? freshMaster(n - 1); }

@@ -17,6 +17,8 @@ import { stage, NAMES, posName, setPosName, POSITIONS, FORMATS, MASTERS } from '
 import { demoOn, demoDb, demoOutDb, installDemo } from '../../src/modules/venue/meter-column';
 import { setHtml, positionHtml, masterHtml, levelKnob, masterKnob } from './faces';
 import { StageSet } from './set';
+import { sayPlace, placementPicked } from '../../src/modules/venue/current';
+import { OUTS } from './stage';
 
 export class StageView {
   private set!: StageSet;
@@ -31,6 +33,11 @@ export class StageView {
     this.set = new StageSet(this.el.querySelector<HTMLCanvasElement>('.st-screen canvas')!, () => this.render());
     stage.onChange(() => this.render());
     stage.watch(this.el);
+    // FADERS channel n = position n (src/modules/venue/current.ts)
+    sayPlace('stage', {
+      name: (n) => posName(stage.pos(n)), level: (n) => stage.pos(n).level_db, setLevel: (n, db) => stage.setPos(n, { level_db: db }),
+      mix: OUTS[0], watch: (el) => stage.watch(el), onChange: (cb) => stage.onChange(cb),
+    });
     racks.onChange(() => this.render()); // the flows the selector offers
     racks.watch(this.el);
     this.render();
@@ -62,7 +69,7 @@ export class StageView {
       const n = +nm.dataset.stName!;
       openDotKeyboard({
         title: `POSITION ${n} NAME`, value: NAMES[n] ?? '', max: 8, words: Object.values(NAMES),
-        done: (v) => { setPosName(n, v); this.render(); },
+        done: (v) => { setPosName(n, v); this.render(); placementPicked(); },
       });
       return;
     }
