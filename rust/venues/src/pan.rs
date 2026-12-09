@@ -55,11 +55,19 @@ pub enum Venue {
     /// A 50 m pool in its natatorium, across the screen: the listener over the middle of the pool (the mic on the
     /// wire); 30 × 16 m, tiled and live.
     Swimming,
+    // The picked places (user, 2026-12-09: "a place and a sports placements … that is very very fast to choose
+    // from"): one rack each, its field picked from the XTM's drop-up (the every Olympic field of play; phones, cars,
+    // cockpits, dispatch rooms, hydrophones …). The XTM sends the field picked (its size, room, home marks: Picked,
+    // set_pick); each is panned as the ARENA round its listener, late by its size, as the sports above.
+    /// SPORTS: the field of play picked (PLACE.SPORTS.WBSps.ca sports.json).
+    Sports,
+    /// PLACES: anywhere else microphones are (PLACE.PLACES.WBSps.ca places.json).
+    Places,
 }
 
-pub const VENUES: [Venue; 13] = [
+pub const VENUES: [Venue; 15] = [
     Venue::Arena, Venue::Stadium, Venue::Studio, Venue::Gathering, Venue::Audience, Venue::ConcertHall, Venue::OpenField,
-    Venue::Bobsleigh, Venue::Tennis, Venue::PingPong, Venue::Hockey, Venue::Boxing, Venue::Swimming,
+    Venue::Bobsleigh, Venue::Tennis, Venue::PingPong, Venue::Hockey, Venue::Boxing, Venue::Swimming, Venue::Sports, Venue::Places,
 ];
 
 /// A sports venue's size and sound: half its size across (x) and into the screen (y), metres (how late); the distance
@@ -71,6 +79,43 @@ pub struct Sport {
     pub near: f64,
     pub room: Option<(f64, f64)>,
     pub hall: bool,
+    /// heard late by how far away (false: the mics are wired or radioed in from where they are, a map of them)
+    pub late: bool,
+}
+
+/// The longest a picked place is heard late, seconds (343 m: a bigger field, a course or a map is late no more).
+pub const PICK_LATE_MAX: f64 = 1.0;
+
+/// The field picked in SPORTS or PLACES: its key and name, its size and sound, its sixteen home marks.
+#[derive(Clone, Debug)]
+pub struct Picked {
+    pub key: String,
+    pub name: String,
+    pub sport: Sport,
+    pub home: Vec<(f64, f64)>,
+}
+
+impl Default for Picked {
+    fn default() -> Self {
+        Picked { key: String::new(), name: String::new(), sport: Sport { half: (30.0, 30.0), near: 0.0, room: None, hall: false, late: true }, home: Vec::new() }
+    }
+}
+
+fn picks() -> &'static [std::sync::Mutex<Picked>; 2] {
+    static P: std::sync::OnceLock<[std::sync::Mutex<Picked>; 2]> = std::sync::OnceLock::new();
+    P.get_or_init(|| [std::sync::Mutex::new(Picked::default()), std::sync::Mutex::new(Picked::default())])
+}
+
+/// The field picked in a picked place (None: not one).
+pub fn picked(v: Venue) -> Option<Picked> {
+    let i = match v { Venue::Sports => 0, Venue::Places => 1, _ => return None };
+    Some(picks()[i].lock().unwrap_or_else(|e| e.into_inner()).clone())
+}
+
+/// Pick a field (the XTM sends it): its size and sound from now on.
+pub fn set_pick(v: Venue, p: Picked) {
+    let i = match v { Venue::Sports => 0, Venue::Places => 1, _ => return };
+    *picks()[i].lock().unwrap_or_else(|e| e.into_inner()) = p;
 }
 
 impl Venue {
@@ -89,6 +134,8 @@ impl Venue {
             Venue::Hockey => "hockey",
             Venue::Boxing => "boxing",
             Venue::Swimming => "swimming",
+            Venue::Sports => "sports",
+            Venue::Places => "places",
         }
     }
     pub fn name(self) -> &'static str {
@@ -106,11 +153,13 @@ impl Venue {
             Venue::Hockey => "HOCKEY",
             Venue::Boxing => "BOXING",
             Venue::Swimming => "SWIMMING",
+            Venue::Sports => "SPORTS",
+            Venue::Places => "PLACES",
         }
     }
     /// The sports venues' size and sound (None: not a sport).
     pub fn sport(self) -> Option<Sport> {
-        let s = |w, d, near, room, hall| Some(Sport { half: (w, d), near, room, hall });
+        let s = |w, d, near, room, hall| Some(Sport { half: (w, d), near, room, hall, late: true });
         match self {
             Venue::Bobsleigh => s(80.0, 80.0, 8.0, None, false),
             Venue::Tennis => s(15.0, 22.0, 0.0, None, false),
@@ -118,6 +167,7 @@ impl Venue {
             Venue::Hockey => s(36.0, 20.0, 0.0, Some((0.2, 0.5)), true),
             Venue::Boxing => s(14.0, 14.0, 0.0, Some((0.12, 0.5)), true),
             Venue::Swimming => s(30.0, 16.0, 0.0, Some((0.3, 0.6)), true),
+            Venue::Sports | Venue::Places => picked(self).map(|p| p.sport),
             _ => None,
         }
     }
@@ -135,7 +185,7 @@ impl Venue {
     }
     /// Heard late by how far away it stands (the stadium, the open field).
     pub fn is_late(self) -> bool {
-        matches!(self, Venue::Stadium | Venue::OpenField) || self.sport().is_some()
+        matches!(self, Venue::Stadium | Venue::OpenField) || self.sport().is_some_and(|s| s.late)
     }
     /// The format a place starts in: the small rooms stereo, the big places 5.1.
     pub fn format0(self) -> &'static str {
@@ -242,7 +292,7 @@ pub fn pan(venue: Venue, format: &str, x: f64, y: f64) -> Vec<f64> {
     let (x, y) = venue.clamp(x, y);
     match venue {
         Venue::Arena | Venue::Stadium | Venue::OpenField => round(format, x, y),
-        Venue::Bobsleigh | Venue::Tennis | Venue::PingPong | Venue::Hockey | Venue::Boxing | Venue::Swimming => round(format, x, y),
+        Venue::Bobsleigh | Venue::Tennis | Venue::PingPong | Venue::Hockey | Venue::Boxing | Venue::Swimming | Venue::Sports | Venue::Places => round(format, x, y),
         Venue::Studio => front(format, x),
         Venue::Gathering => behind(format, x, ((y - 0.25) / 0.75).clamp(0.0, 1.0) * FRAC_PI_4),
         Venue::Audience => behind(format, x, ((y - 0.3) / 0.7).clamp(0.0, 1.0) * PI / 3.0),
@@ -277,7 +327,7 @@ pub fn delay_s(venue: Venue, x: f64, y: f64) -> f64 {
     match venue {
         Venue::Stadium => (x * FIELD.0).hypot(y * FIELD.1) / SOUND_MS,
         Venue::OpenField => x.hypot(y) * OPEN.0 / SOUND_MS,
-        _ => venue.sport().map_or(0.0, |s| (x * s.half.0).hypot(y * s.half.1) / SOUND_MS),
+        _ => venue.sport().filter(|s| s.late).map_or(0.0, |s| ((x * s.half.0).hypot(y * s.half.1) / SOUND_MS).min(PICK_LATE_MAX)),
     }
 }
 
@@ -405,8 +455,20 @@ mod tests {
         }
         assert!(Venue::Hockey.is_hall() && !Venue::PingPong.is_hall());
         // every late venue fits the line
-        for v in VENUES {
+        for v in VENUES.into_iter().filter(|v| picked(*v).is_none()) {
             assert!(delay_s(v, 1.0, 0.0).max(delay_s(v, 0.0, 1.0)) < 0.25, "{v:?}");
         }
+    }
+
+    #[test]
+    fn a_pick_is_its_size_and_sound() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        set_pick(Venue::Places, Picked { key: "x".into(), name: "X".into(), sport: Sport { half: (5000.0, 5000.0), near: 0.0, room: Some((0.1, 0.3)), hall: true, late: false }, home: vec![] });
+        assert!(!Venue::Places.is_late() && Venue::Places.has_room() && Venue::Places.is_hall());
+        assert_eq!(delay_s(Venue::Places, 1.0, 0.0), 0.0);
+        set_pick(Venue::Sports, Picked { key: "golf".into(), name: "GOLF".into(), sport: Sport { half: (600.0, 300.0), near: 10.0, room: None, hall: false, late: true }, home: vec![] });
+        assert!(near(delay_s(Venue::Sports, 1.0, 0.0), PICK_LATE_MAX));
+        assert!(near(delay_s(Venue::Sports, 0.0, 0.5), 150.0 / 343.0));
+        assert!(near(distance_gain(Venue::Sports, 0.0, 0.0), 1.0));
     }
 }

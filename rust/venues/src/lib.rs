@@ -28,6 +28,11 @@
 //!   BOXING     the ring from its middle, 14 m round, the arena a long reverb
 //!   SWIMMING   the 50 m pool from over its middle, 30 × 16 m, tiled and live
 //!
+//! And the picked places (user, 2026-12-09: "a place and a sports placements … that is very very fast to choose from"):
+//! SPORTS (every Olympic field of play) and PLACES (phones, cars, studios, airports, cockpits, dispatch rooms, hydrophones,
+//! a rover on Mars …), one rack each whose field the XTM picks and sends (pan.rs Picked: its size, room, whether it is
+//! heard late, its sixteen home marks). Each field keeps where its marks were moved; the sources and levels stay.
+//!
 //! Each place one M477 MASTER: FORMAT 2.0 / 4.0 / 5.1 and MASTER LEVEL, its mix wbs-<place>-mix with its own AES67
 //! transmitter. Gains move on a 10 ms ramp and a stadium's delay glides, so a position dragged is never a click.
 //!
@@ -36,15 +41,18 @@
 //!                  delay_ms}] ×16, master: {format, master_db, channels, out_flow, out_label, out_dbfs}, error,
 //!                  level_range, formats, y_range}
 //! POST the same    {n: 1…16, flow?, x?, y?, level_db?, on?}   or   {master: 1, format?, master_db?}
+//!      /api/sports | /api/places also {pick: {key, name, half: [w, d] m, near m, room: [a, b] | null, hall, late,
+//!                  home: [[x, y]] ×16}}; their GET says {pick: {key, name}}
 //! Kept in venues.json beside the log.
 
 mod pan;
 mod plugin;
 mod room;
-pub use pan::{channels_of, delay_s, direction, distance_gain, room_send, Venue, VENUES};
+pub use pan::{channels_of, delay_s, direction, distance_gain, picked, room_send, Picked, Sport, Venue, VENUES};
 pub use plugin::plug;
 
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -61,6 +69,8 @@ const RAMP_S: f64 = 0.01;
 const GLIDE_S: f64 = 0.15;
 /// the longest a stadium hears late: the far end of the bowl and some
 const DELAY_MAX: usize = (RATE as usize) / 4;
+/// a picked place's line: as late as pan.rs lets it be
+const PICK_DELAY_MAX: usize = (RATE as f64 * pan::PICK_LATE_MAX) as usize + 64;
 
 pub fn out_id(v: Venue) -> String {
     format!("wbs-{}-mix", v.key())
@@ -79,6 +89,10 @@ pub fn home(v: Venue, n: usize) -> (f64, f64) {
         let a = (n as f64 / count as f64 + turn) * std::f64::consts::TAU;
         (r * a.sin(), r * a.cos())
     };
+    if let Some(p) = picked(v) {
+        // the field's own marks; before one is picked, the ARENA's rings
+        return p.home.get(n).copied().unwrap_or_else(|| home(Venue::Arena, n));
+    }
     match v {
         // a ring of six round the centre, ten round the rail
         Venue::Arena => if n < 6 { ring(n, 6, 0.4, 0.0) } else { ring(n - 6, 10, 0.8, 0.05) },
@@ -184,6 +198,7 @@ pub fn home(v: Venue, n: usize) -> (f64, f64) {
             }
             (0.0, 0.5)
         }
+        Venue::Sports | Venue::Places => ring(n, POSITIONS, 0.6, 0.0),
         // the three presenters at the table, the audience in rows of five, four, four
         Venue::Gathering => {
             const ROWS: [(f64, &[f64]); 4] = [
@@ -244,6 +259,8 @@ struct Place {
     positions: Vec<Position>,
     master: Master,
     error: String,
+    /// a picked place: where each field's marks were moved (its key → x, y ×16)
+    marks: HashMap<String, Vec<(f64, f64)>>,
 }
 
 fn idx(v: Venue) -> usize {
@@ -258,6 +275,7 @@ fn place(v: Venue) -> &'static Mutex<Place> {
                 positions: (0..POSITIONS).map(|n| Position::new(v, n)).collect(),
                 master: Master { format: v.format0().into(), master_db: 0.0, g: 0.0, peak: Vec::new(), out: None },
                 error: String::new(),
+                marks: HashMap::new(),
             })
         })
     })[idx(v)]
@@ -280,8 +298,9 @@ pub fn status(v: Venue) -> Value {
             "dbfs": db(&p.peak), "delay_ms": (delay_s(v, p.x, p.y) * 10_000.0).round() / 10.0}))
         .collect();
     let m = &s.master;
+    let pick = picked(v).map(|p| json!({"key": p.key, "name": p.name}));
     json!({
-        "venue": v.key(), "positions": positions,
+        "venue": v.key(), "pick": pick, "positions": positions,
         "master": {"format": m.format, "master_db": m.master_db, "channels": channels_of(&m.format), "out_flow": out_id(v), "out_label": out_label(v), "out_dbfs": db(&m.peak)},
         "error": s.error, "level_range": LEVEL_RANGE, "formats": FORMATS, "y_range": v.y_range(),
     })
@@ -294,8 +313,50 @@ fn num(d: &Map<String, Value>, k: &str, r: [f64; 2]) -> Result<Option<f64>, Stri
     }
 }
 
+/// A field picked: its size and sound from now on, its marks where they were last moved (else its home marks).
+fn pick(v: Venue, q: &Value) -> Result<(), String> {
+    let old = picked(v).ok_or("only /api/sports and /api/places pick a field")?;
+    let key = q.get("key").and_then(Value::as_str).filter(|k| !k.is_empty()).ok_or("pick.key is missing")?.to_string();
+    let f = |k: &str| q.get(k).and_then(Value::as_f64);
+    let pair = |k: &str| q.get(k).and_then(Value::as_array).filter(|a| a.len() == 2).and_then(|a| Some((a[0].as_f64()?, a[1].as_f64()?)));
+    let (w, dd) = pair("half").ok_or("pick.half must be [across, into] metres")?;
+    let marks0: Vec<(f64, f64)> = q.get("home").and_then(Value::as_array).map(|a| a.iter().filter_map(|m| {
+        let m = m.as_array()?;
+        Some(v.clamp(m.first()?.as_f64()?, m.get(1)?.as_f64()?))
+    }).collect()).unwrap_or_default();
+    let p = Picked {
+        key: key.clone(),
+        name: q.get("name").and_then(Value::as_str).unwrap_or(&key).to_uppercase(),
+        sport: Sport {
+            half: (w.clamp(0.05, 20000.0), dd.clamp(0.05, 20000.0)),
+            near: f("near").unwrap_or(0.0).max(0.0),
+            room: pair("room").map(|(a, b)| (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0))),
+            hall: q.get("hall").is_some_and(wbs_pyshim::truthy),
+            late: q.get("late").map_or(true, wbs_pyshim::truthy),
+        },
+        home: marks0,
+    };
+    let same = old.key == key;
+    pan::set_pick(v, p);
+    if same {
+        return Ok(());
+    }
+    let mut s = lock(place(v));
+    if !old.key.is_empty() {
+        let was = s.positions.iter().map(|p| (p.x, p.y)).collect();
+        s.marks.insert(old.key, was);
+    }
+    let marks = s.marks.get(&key).cloned();
+    for (n, p) in s.positions.iter_mut().enumerate() {
+        (p.x, p.y) = marks.as_ref().and_then(|m| m.get(n).copied()).unwrap_or_else(|| home(v, n));
+    }
+    Ok(())
+}
+
 pub fn post(v: Venue, d: &Map<String, Value>) -> Result<Value, String> {
-    if let Some(n) = d.get("n") {
+    if let Some(q) = d.get("pick") {
+        pick(v, q)?;
+    } else if let Some(n) = d.get("n") {
         let n = n.as_u64().filter(|n| (1..=POSITIONS as u64).contains(n)).ok_or(format!("n must be 1 … {POSITIONS}"))? as usize - 1;
         let flow = match d.get("flow") {
             None => None,
@@ -408,13 +469,13 @@ fn ensure_out(v: Venue, ch: usize) -> Arc<MxlFlow> {
 }
 
 /// One block of a position, late by its glide (the stadium): written into its line, read back `late` samples ago.
-fn delayed(p: &mut Position, blk: &[f64], target: f64, glide: f64) -> Vec<f64> {
-    if p.line.len() != DELAY_MAX {
-        p.line = vec![0.0; DELAY_MAX];
+fn delayed(p: &mut Position, blk: &[f64], target: f64, glide: f64, len: usize) -> Vec<f64> {
+    if p.line.len() != len {
+        p.line = vec![0.0; len];
         p.w = 0;
         p.late = target;
     }
-    let n = DELAY_MAX;
+    let n = len;
     blk.iter()
         .map(|x| {
             p.line[p.w] = *x;
@@ -437,7 +498,9 @@ fn worker(v: Venue) {
     let mut quiet = Instant::now();
     let step = 1.0 - (-1.0 / (RAMP_S * RATE as f64)).exp();
     let glide = 1.0 - (-1.0 / (GLIDE_S * RATE as f64)).exp();
-    let mut room = if v.is_hall() { room::Room::hall() } else { room::Room::default() };
+    let mut hall = v.is_hall();
+    let mut room = if hall { room::Room::hall() } else { room::Room::default() };
+    let line = if picked(v).is_some() { PICK_DELAY_MAX } else { DELAY_MAX };
     loop {
         let now_rev = rev.load(Ordering::Acquire);
         if now_rev != seen {
@@ -489,6 +552,11 @@ fn worker(v: Venue) {
                 n.min(MAX_BLOCK)
             }
         };
+        // a picked place's field changed between a room and a hall
+        if v.is_hall() != hall {
+            hall = !hall;
+            room = if hall { room::Room::hall() } else { room::Room::default() };
+        }
         let format = lock(place(v)).master.format.clone();
         let ch = channels_of(&format);
         let out = ensure_out(v, ch);
@@ -517,7 +585,7 @@ fn worker(v: Venue) {
                 if !blk.is_empty() {
                     peaks(&[blk.iter().map(|x| *x as f32).collect::<Vec<f32>>()], &mut p.peak);
                 }
-                let src = if v.is_late() { delayed(p, &x0, delay_s(v, p.x, p.y) * RATE as f64, glide) } else { x0 };
+                let src = if v.is_late() { delayed(p, &x0, delay_s(v, p.x, p.y) * RATE as f64, glide, line) } else { x0 };
                 p.g.resize(ch, 0.0);
                 for (c, (bus, tg)) in mix.iter_mut().zip(&target).enumerate() {
                     let mut x = p.g[c];
@@ -581,10 +649,17 @@ fn save() {
     let mut all = Map::new();
     for v in VENUES {
         let s = lock(place(v));
-        all.insert(v.key().into(), json!({
+        let mut o = json!({
             "master": {"format": s.master.format, "master_db": s.master.master_db},
             "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>(),
-        }));
+        });
+        if let Some(p) = picked(v) {
+            o["pick"] = json!({"key": p.key, "name": p.name, "half": [p.sport.half.0, p.sport.half.1], "near": p.sport.near,
+                "room": p.sport.room.map(|(a, b)| json!([a, b])), "hall": p.sport.hall, "late": p.sport.late,
+                "home": p.home.iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>()});
+            o["marks"] = json!(s.marks.iter().map(|(k, m)| (k.clone(), json!(m.iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>()))).collect::<Map<_, _>>());
+        }
+        all.insert(v.key().into(), o);
     }
     let f = file();
     if let Some(d) = f.parent() {
@@ -601,7 +676,16 @@ fn restore() {
     let f = |v: &Value, k: &str, d: f64| v.get(k).and_then(Value::as_f64).unwrap_or(d);
     for v in VENUES {
         let Some(x) = all.get(v.key()) else { continue };
+        if let Some(q) = x.get("pick") {
+            let _ = pick(v, q);
+        }
         let mut s = lock(place(v));
+        if let Some(m) = x.get("marks").and_then(Value::as_object) {
+            for (k, a) in m {
+                let pts = a.as_array().map(|a| a.iter().filter_map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect()).unwrap_or_default();
+                s.marks.insert(k.clone(), pts);
+            }
+        }
         if let Some(m) = x.get("master") {
             if let Some(fmt) = m.get("format").and_then(Value::as_str).filter(|f| FORMATS.contains(f)) {
                 s.master.format = fmt.to_string();
@@ -641,7 +725,8 @@ mod tests {
 
     #[test]
     fn sixteen_marks_each_place() {
-        for v in VENUES {
+        // (a picked place's marks are its field's, sent by the XTM: checked there, tools/check-places.mjs)
+        for v in VENUES.into_iter().filter(|v| picked(*v).is_none()) {
             let marks: Vec<(f64, f64)> = (0..POSITIONS).map(|n| home(v, n)).collect();
             for (i, a) in marks.iter().enumerate() {
                 assert_eq!(v.clamp(a.0, a.1), *a, "{v:?} mark {i} stands in the place");
@@ -666,7 +751,21 @@ mod tests {
         let mut p = Position::new(Venue::Stadium, 0);
         let mut x = vec![0.0; 2000];
         x[0] = 1.0;
-        let y = delayed(&mut p, &x, 480.0, 1.0);
+        let y = delayed(&mut p, &x, 480.0, 1.0, DELAY_MAX);
         assert!((y[480] - 1.0).abs() < 1e-9 && y[..480].iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn each_field_keeps_its_marks() {
+        let v = Venue::Places;
+        let q = |k: &str, x: f64| json!({"key": k, "name": k, "half": [10.0, 10.0], "home": (0..POSITIONS).map(|_| json!([x, 0.0])).collect::<Vec<_>>()});
+        pick(v, &q("a", 0.1)).unwrap();
+        assert_eq!(lock(place(v)).positions[3].x, 0.1, "a field's home marks");
+        lock(place(v)).positions[3].x = 0.5;
+        pick(v, &q("b", -0.2)).unwrap();
+        assert_eq!(lock(place(v)).positions[3].x, -0.2);
+        pick(v, &q("a", 0.1)).unwrap();
+        assert_eq!(lock(place(v)).positions[3].x, 0.5, "back where it was moved");
+        assert!(pick(Venue::Arena, &q("a", 0.0)).is_err());
     }
 }

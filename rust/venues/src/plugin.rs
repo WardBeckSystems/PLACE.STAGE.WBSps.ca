@@ -1,7 +1,7 @@
 // Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio
 //! ARENA, STADIUM, STUDIO, GATHERING, STUDIO AUDIENCE, CONCERT HALL and OPEN FIELD plug in /api/arena, /api/stadium,
 //! /api/studio, /api/gathering, /api/audience, /api/concerthall, /api/openfield; the SPORTS /api/bobsleigh, /api/tennis,
-//! /api/pingpong, /api/hockey, /api/boxing, /api/swimming.
+//! /api/pingpong, /api/hockey, /api/boxing, /api/swimming; the picked places /api/sports, /api/places.
 
 use crate::{Venue, VENUES};
 use wbs_plugin::reply::loads_obj;
