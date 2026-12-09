@@ -59,9 +59,9 @@ pub enum Venue {
     // from"): one rack each, its field picked from the XTM's drop-up (the every Olympic field of play; phones, cars,
     // cockpits, dispatch rooms, hydrophones …). The XTM sends the field picked (its size, room, home marks: Picked,
     // set_pick); each is panned as the ARENA round its listener, late by its size, as the sports above.
-    /// SPORTS: the field of play picked (PLACE.SPORTS.WBSps.ca sports.json).
+    /// SPORTS: the field of play picked (Placements.WBSps.ca, a file each).
     Sports,
-    /// PLACES: anywhere else microphones are (PLACE.PLACES.WBSps.ca places.json).
+    /// PLACES: anywhere else microphones are (Placements.WBSps.ca, a file each).
     Places,
 }
 
