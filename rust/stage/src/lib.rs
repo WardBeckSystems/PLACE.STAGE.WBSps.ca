@@ -13,9 +13,9 @@
 //! keeps the power: a position's gains squared always add to one, wherever it stands. Gains move on a 10 ms ramp, so
 //! a position dragged is never a click.
 //!
-//! GET  /api/stage   {positions: [{n, flow, label, x, y, level_db, on, dbfs}] ×16, masters: [{n, format, master_db,
+//! GET  /api/stage   {positions: [{n, flow, label, x, y, z, level_db, on, dbfs}] ×16, masters: [{n, format, master_db,
 //!                   channels, out_flow, out_label, out_dbfs}] ×3, error, level_range, formats}
-//! POST /api/stage   {n: 1…16, flow?, x?: −1…1, y?: 0…1, level_db?, on?}   or   {master: 1…3, format?, master_db?}
+//! POST /api/stage   {n: 1…16, flow?, x?: −1…1, y?: 0…1, z?: −1…1, level_db?, on?}   or   {master: 1…3, format?, master_db?}
 //! Kept in stage.json beside the log.
 
 mod plugin;
@@ -111,6 +111,9 @@ struct Position {
     label: String,
     x: f64,
     y: f64,
+    /// PULL, the height it stands: −1 pulled down … +1 pulled up (user, 2026-12-09: "moving in the 3d space should change
+    /// the PPP of the m470", "pull up and pull down"); carried for an immersive mix, no gain here
+    z: f64,
     level_db: f64,
     on: bool,
     peak: Vec<f32>,
@@ -121,7 +124,7 @@ struct Position {
 impl Position {
     fn new(n: usize) -> Position {
         let (x, y) = home(n);
-        Position { flow: String::new(), label: String::new(), x, y, level_db: 0.0, on: true, peak: Vec::new(), g: Default::default() }
+        Position { flow: String::new(), label: String::new(), x, y, z: 0.0, level_db: 0.0, on: true, peak: Vec::new(), g: Default::default() }
     }
     fn target(&self, format: &str) -> Vec<f64> {
         let k = if self.on { level_gain(self.level_db) } else { 0.0 };
@@ -167,7 +170,7 @@ pub fn status() -> Value {
         .positions
         .iter()
         .enumerate()
-        .map(|(k, p)| json!({"n": k + 1, "flow": p.flow, "label": p.label, "x": p.x, "y": p.y, "level_db": p.level_db, "on": p.on, "dbfs": db(&p.peak)}))
+        .map(|(k, p)| json!({"n": k + 1, "flow": p.flow, "label": p.label, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on, "dbfs": db(&p.peak)}))
         .collect();
     let masters: Vec<Value> = s
         .masters
@@ -214,6 +217,9 @@ pub fn post(d: &Map<String, Value>) -> Result<Value, String> {
         }
         if let Some(y) = num(d, "y", [0.0, 1.0])? {
             p.y = y;
+        }
+        if let Some(z) = num(d, "z", [-1.0, 1.0])? {
+            p.z = z;
         }
         if let Some(l) = num(d, "level_db", LEVEL_RANGE)? {
             p.level_db = l;
@@ -426,7 +432,7 @@ fn save() {
     let v = {
         let s = lock(stage());
         json!({"masters": s.masters.iter().map(|x| json!({"format": x.format, "master_db": x.master_db})).collect::<Vec<_>>(),
-            "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>()})
+            "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>()})
     };
     let f = file();
     if let Some(d) = f.parent() {
@@ -457,6 +463,7 @@ fn restore() {
             p.flow = x.get("flow").and_then(Value::as_str).unwrap_or_default().to_string();
             p.x = f(x, "x", hx).clamp(-1.0, 1.0);
             p.y = f(x, "y", hy).clamp(0.0, 1.0);
+            p.z = f(x, "z", 0.0).clamp(-1.0, 1.0);
             p.level_db = f(x, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
             p.on = x.get("on").and_then(Value::as_bool).unwrap_or(true);
         }
