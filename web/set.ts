@@ -14,7 +14,9 @@
  * The speakers drawn are those of the M477 master touched last (`master`).
  *
  * Drag a column to move it on the floor (its pan); drag its top up and down, or turn the wheel over it, to make it
- * taller or shorter (its level). A click picks it.
+ * taller or shorter (its level); Shift-drag it (or Shift + wheel) to pull it up off its mark or down (its PULL, the
+ * height of the sound: the M470F's PULL; user, 2026-12-09: "moving in the 3d space should change the PPP of the m470").
+ * A click picks it.
  */
 
 import { demoOn, demoDb, demoOutDb, vuOf, drawColumn } from '../../src/modules/venue/meter-column';
@@ -34,6 +36,8 @@ type V3 = [number, number, number];
 interface Hit { n: number; bx: number; by: number; tx: number; ty: number; rx: number; ry: number; ppm: number }
 
 const baseY = (p: Pos) => (p.y >= RISER_Y ? RISER_H : 0);
+/** PULL: how far a column floats up (+1) or sinks (−1) from its mark, metres */
+const ZH = 1.2;
 const world = (p: Pos): V3 => [p.x * SW, baseY(p), p.y * SD];
 const peak = (d: number[]) => (d.length ? Math.max(...d) : -120);
 
@@ -45,7 +49,7 @@ export class StageSet {
   private g: CanvasRenderingContext2D;
   private k = 1; private ox = 0; private oy = 0; private dpr = 1;
   private hits: Hit[] = [];
-  private drag: { n: number; mode: 'move' | 'lift'; x0: number; y0: number; t0: number; moved: boolean; sent: number } | null = null;
+  private drag: { n: number; mode: 'move' | 'lift' | 'pull'; x0: number; y0: number; t0: number; moved: boolean; sent: number } | null = null;
 
   constructor(private cv: HTMLCanvasElement, private onPick: (n: number) => void) {
     this.g = cv.getContext('2d')!;
@@ -145,8 +149,8 @@ export class StageSet {
     const order = [...s.positions].sort((a, b) => b.y - a.y || a.x - b.x);
     this.hits = [];
     for (const p of order) {
-      const [X, Yb, Z] = world(p), m = this.ppm(Z), hgt = tall(p.level_db) * HMAX;
-      const [bx, by] = this.P([X, Yb, Z]), [tx, ty] = this.P([X, Yb + hgt, Z]);
+      const [X, Yf, Z] = world(p), m = this.ppm(Z), hgt = tall(p.level_db) * HMAX, Yb = Yf + (p.z ?? 0) * ZH;
+      const [fx, fy] = this.P([X, Yf, Z]), [bx, by] = this.P([X, Yb, Z]), [tx, ty] = this.P([X, Yb + hgt, Z]);
       const rx = R * m, ry = rx * Math.max(0.25, Math.min(0.6, (CAM_Y - Yb) / (Z + Z0)));
       this.hits.push({ n: p.n, bx, by, tx, ty, rx, ry, ppm: m });
       // DEMO (XTM src/modules/venue/meter-column.ts): an event pretended on every position
@@ -154,9 +158,11 @@ export class StageSet {
       const live = (demo || (stage.online && !!p.flow)) && p.on && sig > LIVE_DB && p.level_db > -60;
       const body = !has ? '' : !p.on ? c.off : live ? c.live : c.legend;
       // the mark on the floor: its shadow, its ring
-      g.beginPath(); g.ellipse(bx, by, rx * 1.35, ry * 1.35, 0, 0, Math.PI * 2);
+      g.beginPath(); g.ellipse(fx, fy, rx * 1.35, ry * 1.35, 0, 0, Math.PI * 2);
       g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
       g.lineWidth = (p.n === this.picked ? 2.5 : 1.2) * dpr; g.strokeStyle = p.n === this.picked ? c.pick : body || c.off; g.stroke();
+      // pulled up or down: a dashed plumb line from the mark to the column
+      if (Math.abs(by - fy) > 1) { g.save(); g.setLineDash([3 * dpr, 3 * dpr]); g.lineWidth = 1 * dpr; g.beginPath(); g.moveTo(fx, fy); g.lineTo(bx, by); g.stroke(); g.restore(); }
       // the column a floating AMS-81, as tall as its level, lit by what it plays
       if (has && hgt > 0) {
         const { vu, pk } = vuOf(`stage.${p.n}`, (demo || stage.online) && p.on ? sig : -120);
@@ -168,9 +174,10 @@ export class StageSet {
       g.fillStyle = p.n === this.picked ? c.pick : has ? c.ink : c.off;
       g.fillText(has ? posName(p) : String(p.n), tx, (has && hgt > 0 ? ty - ry : by - ry) - 3 * dpr);
     }
-    if (this.drag?.mode === 'lift') {
-      const h = this.hits.find((x) => x.n === this.drag!.n), p = stage.pos(this.drag.n);
-      if (h) { g.fillStyle = c.pick; g.font = font(h.rx * 0.8); g.textBaseline = 'top'; g.fillText(fmtDb(p.level_db), h.bx, h.by + h.ry + 3 * dpr); }
+    if (this.drag?.mode === 'lift' || this.drag?.mode === 'pull') {
+      const h = this.hits.find((x) => x.n === this.drag!.n), p = stage.pos(this.drag.n), z = p.z ?? 0;
+      const t = this.drag.mode === 'lift' ? fmtDb(p.level_db) : `PULL ${z > 0 ? '+' : ''}${Math.round(z * 100)}`;
+      if (h) { g.fillStyle = c.pick; g.font = font(h.rx * 0.8); g.textBaseline = 'top'; g.fillText(t, h.bx, h.by + h.ry + 3 * dpr); }
     }
   }
 
@@ -197,7 +204,8 @@ export class StageSet {
     if (!hit) return;
     e.preventDefault();
     this.cv.setPointerCapture(e.pointerId);
-    this.drag = { ...hit, x0: x, y0: y, t0: tall(stage.pos(hit.n).level_db), moved: false, sent: 0 };
+    const pull = e.shiftKey && hit.mode === 'move';
+    this.drag = { n: hit.n, mode: pull ? 'pull' : hit.mode, x0: x, y0: y, t0: pull ? stage.pos(hit.n).z ?? 0 : tall(stage.pos(hit.n).level_db), moved: false, sent: 0 };
     stage.held = hit.n;
     this.pick(hit.n);
   }
@@ -206,7 +214,7 @@ export class StageSet {
     const [x, y] = this.at(e);
     if (!this.drag) {
       const h = this.hitAt(x, y);
-      this.cv.style.cursor = !h ? 'default' : h.mode === 'lift' ? 'ns-resize' : 'grab';
+      this.cv.style.cursor = !h ? 'default' : h.mode === 'lift' || e.shiftKey ? 'ns-resize' : 'grab';
       return;
     }
     const d = this.drag, p = stage.pos(d.n);
@@ -216,6 +224,9 @@ export class StageSet {
     if (d.mode === 'lift') {
       const h = this.hits.find((k) => k.n === d.n)!;
       p.level_db = dbOf(d.t0 + (d.y0 - y) / (h.ppm * HMAX));
+    } else if (d.mode === 'pull') {
+      const h = this.hits.find((k) => k.n === d.n)!;
+      p.z = Math.round(Math.max(-1, Math.min(1, d.t0 + (d.y0 - y) / (h.ppm * ZH))) * 100) / 100;
     } else {
       [p.x, p.y] = this.floorAt(x, y, baseY(p));
     }
@@ -224,9 +235,9 @@ export class StageSet {
     if (now - d.sent > 40) { d.sent = now; this.send(d.n, d.mode); }
   }
 
-  private send(n: number, mode: 'move' | 'lift'): void {
+  private send(n: number, mode: 'move' | 'lift' | 'pull'): void {
     const p = stage.pos(n);
-    stage.setPos(n, mode === 'lift' ? { level_db: p.level_db } : { x: +p.x.toFixed(3), y: +p.y.toFixed(3) });
+    stage.setPos(n, mode === 'lift' ? { level_db: p.level_db } : mode === 'pull' ? { z: p.z ?? 0 } : { x: +p.x.toFixed(3), y: +p.y.toFixed(3) });
   }
 
   private up(e: PointerEvent): void {
@@ -243,6 +254,7 @@ export class StageSet {
     if (!hit || !stage.online || !stage.pos(hit.n).flow) return;
     e.preventDefault();
     const p = stage.pos(hit.n);
+    if (e.shiftKey) { stage.setPos(hit.n, { z: Math.round(Math.max(-1, Math.min(1, (p.z ?? 0) + ((e.deltaY || e.deltaX) < 0 ? 0.1 : -0.1))) * 10) / 10 }); this.pick(hit.n); return; }
     stage.setPos(hit.n, { level_db: Math.max(-60, Math.min(10, p.level_db + (e.deltaY < 0 ? 1 : -1))) });
     this.pick(hit.n);
   }

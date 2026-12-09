@@ -42,6 +42,8 @@ export class StageView {
       xy: (n) => [stage.pos(n).x, stage.pos(n).y],
       setXY: (n, x, y) => stage.setPos(n, { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) }),
       depth: [1, -1],
+      z: (n) => stage.pos(n).z ?? 0,
+      setZ: (n, z) => stage.setPos(n, { z: Math.max(-1, Math.min(1, z)) }),
       mix: OUTS[0], watch: (el) => stage.watch(el), onChange: (cb) => stage.onChange(cb),
     });
     racks.onChange(() => this.render()); // the flows the selector offers
