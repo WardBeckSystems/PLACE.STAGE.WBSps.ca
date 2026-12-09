@@ -14,6 +14,7 @@ import { shownFrames } from '../../src/modules/visible-loop';
 import { setDotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
 import { stage, NAMES, posName, setPosName, POSITIONS, FORMATS, MASTERS } from './stage';
+import { demoOn, demoDb, demoOutDb, installDemo } from '../../src/modules/venue/meter-column';
 import { setHtml, positionHtml, masterHtml, levelKnob, masterKnob } from './faces';
 import { StageSet } from './set';
 
@@ -25,6 +26,7 @@ export class StageView {
 
   build(): this {
     installKnobDefs();
+    installDemo();
     this.el.innerHTML = `<div class="wbs-bay ir-bay st-bay">${setHtml()}${positionHtml(1)}${[1, 2, 3].map((m) => masterHtml(m, m === 1)).join('')}</div>`;
     this.set = new StageSet(this.el.querySelector<HTMLCanvasElement>('.st-screen canvas')!, () => this.render());
     stage.onChange(() => this.render());
@@ -124,11 +126,11 @@ export class StageView {
   /** Each frame the rack shows: the set, the picked position's lamp and knob, the master's VU. */
   private paint(): void {
     this.set.draw();
-    const fresh = stage.stamp !== this.stamp;
+    const fresh = stage.stamp !== this.stamp || demoOn();
     this.stamp = stage.stamp;
     if (fresh) {
       const p = stage.pos(this.set.picked);
-      const lit = stage.online && !!p.flow && Math.max(-120, ...p.dbfs) > -50;
+      const lit = demoOn() ? p.on && demoDb(p.n) > -50 : stage.online && !!p.flow && Math.max(-120, ...p.dbfs) > -50;
       this.el.querySelector('[data-st="POS"] [data-ir-lamp="sig"]')?.classList.toggle('lit', lit);
       // the LEVEL knob follows the column dragged on the set
       const knob = this.el.querySelector<HTMLElement>('[data-st="POS"] .ir-knob[data-ir-key="lv"]');
@@ -138,7 +140,7 @@ export class StageView {
       const needle = this.el.querySelector(`[data-st="MASTER${m}"] [data-ir-vu="out"] .ir-vu-needle`);
       const d = stage.master(m).out_dbfs;
       // 0 VU at the console's −20 dBFS
-      if (needle) moveVane(needle, stage.online && d.length ? Math.max(...d) + 20 : -30);
+      if (needle) moveVane(needle, demoOn() ? Math.max(demoOutDb(0, performance.now() + m * 900), demoOutDb(1, performance.now() + m * 900)) + 20 : stage.online && d.length ? Math.max(...d) + 20 : -30);
     }
   }
 }

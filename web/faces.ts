@@ -9,6 +9,7 @@
  *                    its VU, MASTER LEVEL; the set draws the speakers of the one touched last
  */
 
+import { demoScrew } from '../../src/modules/venue/meter-column';
 import type { Panel, PanelKnob } from '../../src/modules/insert-rack';
 import { panelHtml, vuSize } from '../../src/modules/insert-rack';
 import { racks } from '../../src/audio/engine/racks';
@@ -67,6 +68,7 @@ export const setHtml = (): string => `<section class="wbs-mod st-mod st-set" dat
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M456</span></div>
     <div class="st-screen"><canvas></canvas></div>
     <div class="wbs-mod-does">STAGE</div>
+  ${demoScrew()}
   </section>`;
 
 export function positionHtml(n: number): string {

@@ -17,6 +17,7 @@
  * taller or shorter (its level). A click picks it.
  */
 
+import { demoOn, demoDb, demoOutDb, vuOf, drawColumn } from '../../src/modules/venue/meter-column';
 import { stage, posName, tall, dbOf, fmtDb, type Pos, type Format } from './stage';
 
 // the set, in metres: half its width, its depth, the riser (upstage of RISER_Y, RISER_H high), the tallest column
@@ -130,7 +131,7 @@ export class StageSet {
     for (const [name, sx, sy, ch] of SPEAKERS[mm.format] ?? SPEAKERS['2.0']) {
       const Z = sy * SD, X = sx * SW, Y = sy > 0.5 ? DROP_H * 0.72 : 1.3;
       const m = this.ppm(Z), [px, py] = this.P([X, Y, Z]), bw = 0.7 * m, bh = 1.0 * m;
-      const lvl = stage.online ? mm.out_dbfs[ch] ?? -120 : -120, glow = Math.max(0, Math.min(1, (lvl + 50) / 50));
+      const lvl = demoOn() ? demoOutDb(ch) : stage.online ? mm.out_dbfs[ch] ?? -120 : -120, glow = Math.max(0, Math.min(1, (lvl + 50) / 50));
       g.fillStyle = c.spk; g.strokeStyle = glow > 0 ? c.live : c.off; g.lineWidth = 1.5 * dpr;
       g.shadowColor = c.live; g.shadowBlur = glow * 18 * dpr;
       g.fillRect(px - bw / 2, py - bh / 2, bw, bh); g.strokeRect(px - bw / 2, py - bh / 2, bw, bh);
@@ -148,26 +149,18 @@ export class StageSet {
       const [bx, by] = this.P([X, Yb, Z]), [tx, ty] = this.P([X, Yb + hgt, Z]);
       const rx = R * m, ry = rx * Math.max(0.25, Math.min(0.6, (CAM_Y - Yb) / (Z + Z0)));
       this.hits.push({ n: p.n, bx, by, tx, ty, rx, ry, ppm: m });
-      const has = !!p.flow, sig = peak(p.dbfs), live = stage.online && has && p.on && sig > LIVE_DB && p.level_db > -60;
+      // DEMO (XTM src/modules/venue/meter-column.ts): an event pretended on every position
+      const demo = demoOn(), has = !!p.flow || demo, sig = demo ? demoDb(p.n) : peak(p.dbfs);
+      const live = (demo || (stage.online && !!p.flow)) && p.on && sig > LIVE_DB && p.level_db > -60;
       const body = !has ? '' : !p.on ? c.off : live ? c.live : c.legend;
       // the mark on the floor: its shadow, its ring
       g.beginPath(); g.ellipse(bx, by, rx * 1.35, ry * 1.35, 0, 0, Math.PI * 2);
       g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
       g.lineWidth = (p.n === this.picked ? 2.5 : 1.2) * dpr; g.strokeStyle = p.n === this.picked ? c.pick : body || c.off; g.stroke();
+      // the column a floating AMS-81, as tall as its level, lit by what it plays
       if (has && hgt > 0) {
-        // the column: its side, then its top
-        const glow = live ? Math.max(0.15, Math.min(1, (sig - LIVE_DB) / -LIVE_DB)) : 0;
-        const side = g.createLinearGradient(bx - rx, 0, bx + rx, 0);
-        side.addColorStop(0, 'rgba(0,0,0,0.55)'); side.addColorStop(0.35, 'rgba(255,255,255,0.12)'); side.addColorStop(1, 'rgba(0,0,0,0.65)');
-        g.save();
-        g.shadowColor = body; g.shadowBlur = glow * 22 * dpr;
-        g.beginPath(); g.moveTo(bx - rx, by); g.lineTo(tx - rx, ty); g.ellipse(tx, ty, rx, ry, 0, Math.PI, 0, true); g.lineTo(bx + rx, by); g.ellipse(bx, by, rx, ry, 0, 0, Math.PI);
-        g.closePath(); g.globalAlpha = 0.55 + 0.45 * Math.max(glow, live ? 0 : 0.5); g.fillStyle = body; g.fill();
-        g.restore();
-        g.beginPath(); g.moveTo(bx - rx, by); g.lineTo(tx - rx, ty); g.ellipse(tx, ty, rx, ry, 0, Math.PI, 0, true); g.lineTo(bx + rx, by); g.ellipse(bx, by, rx, ry, 0, 0, Math.PI);
-        g.fillStyle = side; g.fill();
-        g.beginPath(); g.ellipse(tx, ty, rx, ry, 0, 0, Math.PI * 2);
-        g.fillStyle = body; g.fill(); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = dpr; g.stroke();
+        const { vu, pk } = vuOf(`stage.${p.n}`, (demo || stage.online) && p.on ? sig : -120);
+        drawColumn({ g, dpr, bx, by, tx, ty, rx, ry, vu, pk, off: c.off, cap: p.n === this.picked ? c.pick : body });
       }
       // its name over its top (yellow: the user's label), the number on the mark while it has no source
       g.textAlign = 'center'; g.textBaseline = 'bottom';
