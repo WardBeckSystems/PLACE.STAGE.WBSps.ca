@@ -36,6 +36,9 @@ export class StageView {
     // FADERS channel n = position n (src/modules/venue/current.ts)
     sayPlace('stage', {
       name: (n) => posName(stage.pos(n)), level: (n) => stage.pos(n).level_db, setLevel: (n, db) => stage.setPos(n, { level_db: db }),
+      xy: (n) => [stage.pos(n).x, stage.pos(n).y],
+      setXY: (n, x, y) => stage.setPos(n, { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) }),
+      depth: [1, -1],
       mix: OUTS[0], watch: (el) => stage.watch(el), onChange: (cb) => stage.onChange(cb),
     });
     racks.onChange(() => this.render()); // the flows the selector offers
