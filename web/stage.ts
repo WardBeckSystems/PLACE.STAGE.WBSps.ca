@@ -9,6 +9,7 @@
  */
 
 import { ShownTimer } from '../../src/modules/visible-loop';
+import { inputOf, setInput, shareInputs } from '../../src/modules/venue/inputs';
 
 const DAEMON = 'http://localhost:8467';
 
@@ -33,7 +34,7 @@ export function home(k: number): [number, number] {
   return [0, 0.5];
 }
 
-const freshPos = (k: number): Pos => { const [x, y] = home(k); return { n: k + 1, flow: '', label: '', x, y, level_db: 0, on: true, dbfs: [] }; };
+const freshPos = (k: number): Pos => { const [x, y] = home(k); return { n: k + 1, flow: inputOf(k + 1) ?? '', label: '', x, y, level_db: 0, on: true, dbfs: [] }; };
 
 class StageClient {
   s: StageState = { positions: Array.from({ length: POSITIONS }, (_, k) => freshPos(k)), masters: Array.from({ length: MASTERS }, (_, m) => freshMaster(m)), error: '' };
@@ -46,6 +47,8 @@ class StageClient {
   private busy = false;
   /** a position being dragged: its own word wins over the poll's until let go */
   held = 0;
+  /** one set of inputs for every placement map: what was asked of the STAGE's mix (inputs.ts) */
+  private sent = new Map<number, string>();
 
   onChange(cb: () => void): void { this.listeners.add(cb); }
   private emit(): void { this.listeners.forEach((cb) => cb()); }
@@ -62,6 +65,7 @@ class StageClient {
       const keep = this.held ? this.pos(this.held) : null;
       this.s = { positions: (d.positions ?? []).length ? d.positions : this.s.positions, masters: (d.masters ?? []).length ? d.masters : this.s.masters, error: d.error ?? '' };
       if (keep) this.s.positions[keep.n - 1] = { ...this.s.positions[keep.n - 1], x: keep.x, y: keep.y, level_db: keep.level_db };
+      shareInputs(this.s.positions, this.sent, (n, flow) => this.send({ n, flow }));
       this.online = true;
       this.stamp++;
     } catch {
@@ -78,6 +82,7 @@ class StageClient {
 
   /** A position's change ({x, y, level_db, on, flow}); shown at once, sent. */
   setPos(n: number, body: Partial<Pos>): void {
+    if (body.flow !== undefined) setInput(n, body.flow);
     if (!this.online) return;
     Object.assign(this.s.positions[n - 1], body);
     this.stamp++;
