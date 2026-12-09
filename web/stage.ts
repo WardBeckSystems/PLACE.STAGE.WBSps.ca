@@ -8,6 +8,8 @@
  * word. Without the TAP the set still stands (dim) and nothing moves.
  */
 
+import { onState } from '../../src/state/statebase';
+import { refill } from '../../src/modules/masking-tape';
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { inputOf, setInput, shareInputs } from '../../src/modules/venue/inputs';
 
@@ -108,6 +110,7 @@ export const stage = new StageClient();
 /** The positions' names: the user's, on yellow, eight letters (dot keyboard); kept in this browser. */
 const NAME_KEY = 'xtm.stage.names';
 export const NAMES: Record<string, string> = (() => { try { return JSON.parse(localStorage.getItem(NAME_KEY) || '{}'); } catch { return {}; } })();
+onState((k) => k === NAME_KEY, () => refill(NAMES, NAME_KEY));
 /** A position's name: the user's, else what it receives, else its number. */
 export const posName = (p: Pos): string => (NAMES[p.n] || p.label || `POS ${p.n}`).toUpperCase().slice(0, 8);
 export const setPosName = (n: number, v: string): void => {

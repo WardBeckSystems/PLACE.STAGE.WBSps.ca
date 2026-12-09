@@ -18,6 +18,7 @@ import { demoOn, demoDb, demoOutDb, installDemo } from '../../src/modules/venue/
 import { setHtml, positionHtml, masterHtml, levelKnob, masterKnob } from './faces';
 import { StageSet } from './set';
 import { sayPlace, placementPicked } from '../../src/modules/venue/current';
+import { onState } from '../../src/state/statebase';
 import { OUTS } from './stage';
 
 export class StageView {
@@ -33,6 +34,7 @@ export class StageView {
     this.set = new StageSet(this.el.querySelector<HTMLCanvasElement>('.st-screen canvas')!, () => this.render());
     stage.onChange(() => this.render());
     stage.watch(this.el);
+    onState((k) => k === 'xtm.stage.names', () => { this.render(); placementPicked(); });
     // FADERS channel n = position n (src/modules/venue/current.ts)
     sayPlace('stage', {
       name: (n) => posName(stage.pos(n)), level: (n) => stage.pos(n).level_db, setLevel: (n, db) => stage.setPos(n, { level_db: db }),
