@@ -8,6 +8,7 @@
  * stage.ts the TAP client (PLACE.STAGE.WBSps.ca/rust/stage → /api/stage), set.ts the set, faces.ts the modules. Without the TAP: dim.
  */
 
+import { PPP, pushOfY, yOfPush } from '../../src/modules/venue/faces';
 import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../src/modules/insert-rack';
 import { racks } from '../../src/audio/engine/racks';
 import { shownFrames } from '../../src/modules/visible-loop';
@@ -102,6 +103,11 @@ export class StageView {
   private knobOf(mod: string, key: string): { k: PanelKnob; now: number; send: (v: number) => void } | null {
     const n = this.set.picked, m = mod.startsWith('MASTER') ? +mod.slice(6) : 0;
     if (key === 'lv') return { k: levelKnob(), now: stage.pos(n).level_db, send: (v) => stage.setPos(n, { level_db: v }) };
+    // PAN / PUSH / PULL: the position's x, depth (y +1 far … −1 near) and height
+    const p = stage.pos(n), cl = (v: number) => Math.max(-1, Math.min(1, v));
+    if (key === 'pan') return { k: PPP.pan, now: p.x, send: (v) => stage.setPos(n, { x: cl(v) }) };
+    if (key === 'push') return { k: PPP.push, now: pushOfY(p.y, [1, -1]), send: (v) => stage.setPos(n, { y: cl(yOfPush(v, [1, -1])) }) };
+    if (key === 'pull') return { k: PPP.pull, now: -(p.z ?? 0), send: (v) => stage.setPos(n, { z: cl(-v) }) };
     if (key === 'mlv' && m) return { k: masterKnob(), now: stage.master(m).master_db, send: (v) => stage.setMix(m, { master_db: v }) };
     return null;
   }
@@ -153,6 +159,10 @@ export class StageView {
       // the LEVEL knob follows the column dragged on the set
       const knob = this.el.querySelector<HTMLElement>('[data-st="POS"] .ir-knob[data-ir-key="lv"]');
       if (knob && !this.dragging) knob.querySelectorAll('.ir-rot').forEach((g) => g.setAttribute('transform', `rotate(${(-150 + 300 * toT(levelKnob(), p.level_db)).toFixed(1)})`));
+      if (!this.dragging) for (const k of ['pan', 'push', 'pull']) {
+        const o = this.knobOf('POS', k)!;
+        this.el.querySelectorAll(`[data-st="POS"] .ir-knob[data-ir-key="${k}"] .ir-rot`).forEach((g) => g.setAttribute('transform', `rotate(${(-150 + 300 * toT(o.k, o.now)).toFixed(1)})`));
+      }
     }
     for (let m = 1; m <= MASTERS; m++) {
       const needle = this.el.querySelector(`[data-st="MASTER${m}"] [data-ir-vu="out"] .ir-vu-needle`);

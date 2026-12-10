@@ -10,6 +10,7 @@
  */
 
 import { demoScrew } from '../../src/modules/venue/meter-column';
+import { PPP, pushOfY } from '../../src/modules/venue/faces';
 import type { Panel, PanelKnob } from '../../src/modules/insert-rack';
 import { panelHtml, vuSize } from '../../src/modules/insert-rack';
 import { racks } from '../../src/audio/engine/racks';
@@ -36,10 +37,13 @@ const positionPanel: Panel = {
     { kind: 'text', at: [cx - 9, 89.5], s: 'BACK', size: 2.1 },
     { kind: 'push', key: 'next', label: 'the next position', at: [cx + 9, 96], d: 7, colour: 'black' },
     { kind: 'text', at: [cx + 9, 89.5], s: 'NEXT', size: 2.1 },
-    levelKnob(), { kind: 'text', at: [cx, 50.5], s: 'LEVEL', size: 2.1 },
-    { kind: 'led', label: 'the position has signal', at: [cx, 43], colour: 'green', meter: 'sig' },
-    { kind: 'push', key: 'on', label: 'the position ON (off: it stands but is not heard)', at: [cx, 30], d: 8, colour: 'white' },
-    { kind: 'text', at: [cx, 22.5], s: 'ON', size: 2.1 },
+    { ...levelKnob(), at: [cx, 67] }, { kind: 'text', at: [cx, 52.5], s: 'LEVEL', size: 2.1 },
+    // PAN / PUSH / PULL, the M470F's three (user, 2026-12-09: "this needs the pan push pull controls"; the places' M456B too)
+    PPP.pan, PPP.push, PPP.pull,
+    { kind: 'text', at: [cx - 12, 35], s: 'PAN', size: 1.9 }, { kind: 'text', at: [cx, 35], s: 'PUSH', size: 1.9 }, { kind: 'text', at: [cx + 12, 35], s: 'PULL', size: 1.9 },
+    { kind: 'led', label: 'the position has signal', at: [cx - 11, 24], colour: 'green', meter: 'sig' },
+    { kind: 'push', key: 'on', label: 'the position ON (off: it stands but is not heard)', at: [cx, 24], d: 8, colour: 'white' },
+    { kind: 'text', at: [cx, 16.5], s: 'ON', size: 2.1 },
   ],
 };
 
@@ -73,7 +77,7 @@ export const setHtml = (): string => `<section class="wbs-mod st-mod st-set" dat
 
 export function positionHtml(n: number): string {
   const p = stage.pos(n);
-  const s = { lv: p.level_db, on: p.on, prev: false, next: false };
+  const s = { lv: p.level_db, on: p.on, prev: false, next: false, pan: p.x, push: pushOfY(p.y, [1, -1]), pull: -(p.z ?? 0) };
   const html = {
     name: `<span class="st-name" data-st-name="${n}" role="button" tabindex="0" title="Name position ${n}"></span>`,
     in: pick(n, p.flow, p.label),
