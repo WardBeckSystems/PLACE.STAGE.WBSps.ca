@@ -30,6 +30,7 @@ impl Plugin for StagePlugin {
 pub fn plug() {
     wbs_plugin::register(&StagePlugin);
     wbs_plugin::path::provide(hop);
+    wbs_plugin::params::declare(params());
     // the stage receives and transmits once the MXL engine is up
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -66,4 +67,49 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
         m + 1,
         x["master_db"].as_f64().unwrap_or(0.0)
     )))
+}
+
+/// The STAGE's parameters, for the registry (wbs_plugin::params: IS-07, IS-12, the API card, LOGIC): each position
+/// (stage/<n>/…: the floor x / y is its pan, z its height, its level and ON) and each M477 master (stage/master/<n>/…).
+pub fn params() -> Vec<wbs_plugin::params::Param> {
+    use wbs_plugin::params::Param;
+    const M: &str = "stage";
+    const A: &str = "/api/stage";
+    let l = crate::LEVEL_RANGE;
+    let mut v = Vec::new();
+    for n in 1..=crate::POSITIONS {
+        let (p, lb, r) = (format!("stage/{n}"), format!("STAGE {n}"), format!("/positions/{}", n - 1));
+        let b = |k: &str| format!(r#"{{"n": {n}, "{k}": $v}}"#);
+        v.push(Param::number(M, format!("{p}/level"), format!("{lb} · LEVEL"), l[0], l[1], "dB", 0.1).read(A, format!("{r}/level_db")).write(A, b("level_db")).on_air());
+        v.push(Param::boolean(M, format!("{p}/on"), format!("{lb} · ON")).read(A, format!("{r}/on")).write(A, b("on")).on_air());
+        v.push(Param::number(M, format!("{p}/x"), format!("{lb} · LEFT–RIGHT"), -1.0, 1.0, "", 0.01).read(A, format!("{r}/x")).write(A, b("x")));
+        v.push(Param::number(M, format!("{p}/y"), format!("{lb} · FRONT–BACK"), 0.0, 1.0, "", 0.01).read(A, format!("{r}/y")).write(A, b("y")));
+        v.push(Param::number(M, format!("{p}/z"), format!("{lb} · HEIGHT"), -1.0, 1.0, "", 0.01).read(A, format!("{r}/z")).write(A, b("z")));
+        v.push(Param::text(M, format!("{p}/input"), format!("{lb} · INPUT")).read(A, format!("{r}/flow")).write(A, b("flow")).on_air());
+    }
+    for n in 1..=crate::MASTERS {
+        let (p, lb, r) = (format!("stage/master/{n}"), format!("M477 {n}"), format!("/masters/{}", n - 1));
+        let b = |k: &str| format!(r#"{{"master": {n}, "{k}": $v}}"#);
+        v.push(Param::options(M, format!("{p}/format"), format!("{lb} · FORMAT"), &crate::FORMATS).read(A, format!("{r}/format")).write(A, b("format")).on_air());
+        v.push(Param::number(M, format!("{p}/level"), format!("{lb} · MASTER LEVEL"), l[0], l[1], "dB", 0.1).read(A, format!("{r}/master_db")).write(A, b("master_db")).on_air());
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_parameter_reads_a_value_and_its_body_parses() {
+        let st = crate::status();
+        for p in super::params() {
+            let (_, ptr) = p.get.as_ref().unwrap();
+            assert!(st.pointer(ptr).is_some(), "{} reads nothing at {ptr}", p.path);
+            let probe = match &p.kind {
+                wbs_plugin::params::Kind::Enum(o) => serde_json::json!(o[0]),
+                wbs_plugin::params::Kind::Text => serde_json::json!(""),
+                _ => serde_json::json!(0),
+            };
+            p.body(&probe).unwrap_or_else(|e| panic!("{e}"));
+        }
+    }
 }
