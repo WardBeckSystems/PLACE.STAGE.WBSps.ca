@@ -1,4 +1,4 @@
-/*! Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio */
+/*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (1@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
  * The STAGE rack in MIX (user, 2026-12-06: "I would like a STAGE that is a 3D SET that has a BUNCH OF POSITIONS ON
  * IT. it's a mix module that is 8 modules wide"; "the 3d space is where and how the mix is panned and how tall it is

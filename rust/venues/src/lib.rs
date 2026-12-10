@@ -1,4 +1,4 @@
-// Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio
+// Copyright (c) 2016 Tony Kuzub, contributor and maintainer (1@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! ARENA, STADIUM, STUDIO, GATHERING, STUDIO AUDIENCE, CONCERT HALL and OPEN FIELD (the XTM's PLACEMENT drop-up;
 //! user, 2026-12-06: "like stage I would like arena", "and stadium", "and studio", "GATHERING … a meeting room";
 //! 2026-12-08: "a concert hall so orchestra on stage then audience", "another placement called open field"): more places to mix in, each like the STAGE (PLACE.STAGE.WBSps.ca/rust/stage): sixteen positions, each an MXL
