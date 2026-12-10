@@ -103,7 +103,7 @@ export class StageView {
   private knobOf(mod: string, key: string): { k: PanelKnob; now: number; send: (v: number) => void } | null {
     const n = this.set.picked, m = mod.startsWith('MASTER') ? +mod.slice(6) : 0;
     if (key === 'lv') return { k: levelKnob(), now: stage.pos(n).level_db, send: (v) => stage.setPos(n, { level_db: v }) };
-    // PAN / PUSH / PULL: the position's x, depth (y +1 far … −1 near) and height
+    // PAN / PUSH / PICK: the position's x, depth (y +1 far … −1 near) and height
     const p = stage.pos(n), cl = (v: number) => Math.max(-1, Math.min(1, v));
     if (key === 'pan') return { k: PPP.pan, now: p.x, send: (v) => stage.setPos(n, { x: cl(v) }) };
     if (key === 'push') return { k: PPP.push, now: pushOfY(p.y, [1, -1]), send: (v) => stage.setPos(n, { y: cl(yOfPush(v, [1, -1])) }) };

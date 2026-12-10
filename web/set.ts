@@ -14,8 +14,8 @@
  * The speakers drawn are those of the M477 master touched last (`master`).
  *
  * Drag a column to move it on the floor (its pan); drag its top up and down, or turn the wheel over it, to make it
- * taller or shorter (its level); Shift-drag it (or Shift + wheel) to pull it up off its mark or down (its PULL, the
- * height of the sound: the M470F's PULL; user, 2026-12-09: "moving in the 3d space should change the PPP of the m470").
+ * taller or shorter (its level); Shift-drag it (or Shift + wheel) to pull it up off its mark or down (its PICK, the
+ * height of the sound: the M470F's PICK; user, 2026-12-09: "moving in the 3d space should change the PPP of the m470").
  * A click picks it.
  */
 
@@ -36,7 +36,7 @@ type V3 = [number, number, number];
 interface Hit { n: number; bx: number; by: number; tx: number; ty: number; rx: number; ry: number; ppm: number }
 
 const baseY = (p: Pos) => (p.y >= RISER_Y ? RISER_H : 0);
-/** PULL: how far a column floats up (+1) or sinks (−1) from its mark, metres */
+/** PICK: how far a column floats up (+1) or sinks (−1) from its mark, metres */
 const ZH = 1.2;
 const world = (p: Pos): V3 => [p.x * SW, baseY(p), p.y * SD];
 const peak = (d: number[]) => (d.length ? Math.max(...d) : -120);
@@ -176,7 +176,7 @@ export class StageSet {
     }
     if (this.drag?.mode === 'lift' || this.drag?.mode === 'pull') {
       const h = this.hits.find((x) => x.n === this.drag!.n), p = stage.pos(this.drag.n), z = p.z ?? 0;
-      const t = this.drag.mode === 'lift' ? fmtDb(p.level_db) : `PULL ${z > 0 ? '+' : ''}${Math.round(z * 100)}`;
+      const t = this.drag.mode === 'lift' ? fmtDb(p.level_db) : `PICK ${z > 0 ? '+' : ''}${Math.round(z * 100)}`;
       if (h) { g.fillStyle = c.pick; g.font = font(h.rx * 0.8); g.textBaseline = 'top'; g.fillText(t, h.bx, h.by + h.ry + 3 * dpr); }
     }
   }

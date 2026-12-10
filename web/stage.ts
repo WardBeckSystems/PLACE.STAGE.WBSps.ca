@@ -15,7 +15,7 @@ import { inputOf, setInput, shareInputs } from '../../src/modules/venue/inputs';
 
 const DAEMON = 'http://localhost:8467';
 
-export interface Pos { n: number; flow: string; label: string; x: number; y: number; /** PULL: −1 down … +1 up */ z?: number; level_db: number; on: boolean; dbfs: number[] }
+export interface Pos { n: number; flow: string; label: string; x: number; y: number; /** PICK: −1 down … +1 up */ z?: number; level_db: number; on: boolean; dbfs: number[] }
 export type Format = '2.0' | '4.0' | '5.1';
 export interface Master { n: number; format: Format; master_db: number; channels: number; out_flow: string; out_label: string; out_dbfs: number[] }
 export interface StageState { positions: Pos[]; masters: Master[]; error: string }

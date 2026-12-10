@@ -38,9 +38,9 @@ const positionPanel: Panel = {
     { kind: 'push', key: 'next', label: 'the next position', at: [cx + 9, 96], d: 7, colour: 'black' },
     { kind: 'text', at: [cx + 9, 89.5], s: 'NEXT', size: 2.1 },
     { ...levelKnob(), at: [cx, 67] }, { kind: 'text', at: [cx, 52.5], s: 'LEVEL', size: 2.1 },
-    // PAN / PUSH / PULL, the M470F's three (user, 2026-12-09: "this needs the pan push pull controls"; the places' M456B too)
+    // PAN / PUSH / PICK, the M470F's three (PICK was PULL: user, 2026-12-10) (user, 2026-12-09: "this needs the pan push pull controls"; the places' M456B too)
     PPP.pan, PPP.push, PPP.pull,
-    { kind: 'text', at: [cx - 12, 35], s: 'PAN', size: 1.9 }, { kind: 'text', at: [cx, 35], s: 'PUSH', size: 1.9 }, { kind: 'text', at: [cx + 12, 35], s: 'PULL', size: 1.9 },
+    { kind: 'text', at: [cx - 12, 35], s: 'PAN', size: 1.9 }, { kind: 'text', at: [cx, 35], s: 'PUSH', size: 1.9 }, { kind: 'text', at: [cx + 12, 35], s: 'PICK', size: 1.9 },
     { kind: 'led', label: 'the position has signal', at: [cx - 11, 24], colour: 'green', meter: 'sig' },
     { kind: 'push', key: 'on', label: 'the position ON (off: it stands but is not heard)', at: [cx, 24], d: 8, colour: 'white' },
     { kind: 'text', at: [cx, 16.5], s: 'ON', size: 2.1 },
