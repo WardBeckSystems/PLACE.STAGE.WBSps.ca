@@ -1,4 +1,4 @@
-/*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (1@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
+/*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
  * The STAGE's client: the TAP does the mixing (PLACE.STAGE.WBSps.ca/rust/stage, /api/stage). Sixteen positions on the set, each a receiver;
  * where it stands its pan (x across −1 … 1, y depth 0 downstage … 1 upstage), how tall its level (−60 off … +10 dB);
