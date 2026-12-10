@@ -12,7 +12,7 @@ import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../src
 import { racks } from '../../src/audio/engine/racks';
 import { shownFrames } from '../../src/modules/visible-loop';
 import { setDotName } from '../../src/views/xtm/lib/dot-name';
-import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
+import { openDotKeyboard, type DotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
 import { stage, NAMES, posName, setPosName, POSITIONS, FORMATS, MASTERS } from './stage';
 import { demoOn, demoDb, demoOutDb, installDemo } from '../../src/modules/venue/meter-column';
 import { setHtml, positionHtml, masterHtml, levelKnob, masterKnob } from './faces';
@@ -75,10 +75,13 @@ export class StageView {
     const nm = t.closest<HTMLElement>('[data-st-name]');
     if (nm) {
       const n = +nm.dataset.stName!;
-      openDotKeyboard({
+      // its neighbours a Ctrl+← / → (or Ctrl+Enter, one number up) away
+      const kb = (n: number): DotKeyboard => ({
         title: `POSITION ${n} NAME`, value: NAMES[n] ?? '', max: 8, words: Object.values(NAMES),
         done: (v) => { setPosName(n, v); this.render(); placementPicked(); },
+        neighbour: (dir) => (n + dir >= 1 && n + dir <= POSITIONS ? kb(n + dir) : null),
       });
+      openDotKeyboard(kb(n));
       return;
     }
     // a touch on a master: the set shows its speakers
