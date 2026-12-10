@@ -1,0 +1,9 @@
+{
+  "views": [
+    {"view": "stage", "minModules": 3, "models": ["M456", "M456B", "M477"]}
+  ],
+  "rust": {"crates": ["wbs-stage", "wbs-venues"]},
+  "api": [
+    {"path": "/api/stage", "keys": ["positions", "masters", "formats"]}
+  ]
+}

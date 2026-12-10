@@ -18,5 +18,7 @@ The face and the engine go together, one repo:
 Both crates are mounted in the Tap as `modules/PLACE.STAGE.WBSps.ca/` and built in its workspace (they plug into the Tap's
 `plugin/` contract).
 
+Test procedure and link check: [TEST.md](TEST.md).
+
 Copyright (c) 2026 Ward-Beck Systems (Ward-Beck.com - Ward-Beck.ca). All rights reserved.
 Copyright (c) 2016 Tony Kuzub. All rights reserved.
