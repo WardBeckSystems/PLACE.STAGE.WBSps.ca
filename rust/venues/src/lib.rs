@@ -175,7 +175,7 @@ pub fn home(v: Venue, n: usize) -> (f64, f64) {
                 (-0.82, 0.4)
             } else {
                 let k = n - 9;
-                (-0.45 + 0.3 * (k / 2) as f64, if k % 2 == 0 { 0.88 } else { -0.88 })
+                (-0.45 + 0.3 * (k / 2) as f64, if k.is_multiple_of(2) { 0.88 } else { -0.88 })
             }
         }
         // the open field: four near the listener, six out on the grass, six far off
@@ -335,7 +335,7 @@ fn pick(v: Venue, q: &Value) -> Result<(), String> {
             near: f("near").unwrap_or(0.0).max(0.0),
             room: pair("room").map(|(a, b)| (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0))),
             hall: q.get("hall").is_some_and(wbs_pyshim::truthy),
-            late: q.get("late").map_or(true, wbs_pyshim::truthy),
+            late: q.get("late").is_none_or(wbs_pyshim::truthy),
         },
         home: marks0,
     };
