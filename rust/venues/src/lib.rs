@@ -365,7 +365,8 @@ pub fn post(v: Venue, d: &Map<String, Value>) -> Result<Value, String> {
             None => None,
             Some(f) => {
                 let f = f.as_str().ok_or("flow must be a flow id or \"\"")?.trim().to_string();
-                if VENUES.iter().any(|x| out_id(*x) == f) || f.starts_with("wbs-stage-mix") {
+                let id = split_src(&f).0;
+                if VENUES.iter().any(|x| out_id(*x) == id) || id.starts_with("wbs-stage-mix") {
                     return Err(format!("a position cannot take a place's own mix {f}"));
                 }
                 Some(f)
@@ -421,6 +422,18 @@ struct In {
     cursor: usize,
 }
 
+/// a position's source: a flow, or one channel of it as `flow#n` (n from 1; TEST METERS: each position one voice of
+/// the arpeggiator, user 2026-12-10: "the channels all subscribe to the arpegiator")
+fn split_src(src: &str) -> (&str, Option<usize>) {
+    match src.rsplit_once('#') {
+        Some((f, n)) => match n.parse::<usize>() {
+            Ok(n) if n >= 1 => (f, Some(n - 1)),
+            _ => (src, None),
+        },
+        None => (src, None),
+    }
+}
+
 impl In {
     fn avail(&mut self) -> usize {
         let Some(r) = &self.r else { return 0 };
@@ -443,8 +456,15 @@ impl In {
         let a = self.avail().min(n);
         let Some(r) = &self.r else { return Vec::new() };
         let len = r.len().max(1);
-        let c = r.read(self.cursor, a);
+        let mut c = r.read(self.cursor, a);
         self.cursor = (self.cursor + a) % len;
+        // one channel of the flow picked (flow#n): that channel alone, past the flow's last channel its last
+        if let (_, Some(ch)) = split_src(&self.src) {
+            if !c.is_empty() {
+                let ch = ch.min(c.len() - 1);
+                c = vec![c.swap_remove(ch)];
+            }
+        }
         let k = 1.0 / c.len().max(1) as f64;
         let mut m = vec![0.0; n];
         for ch in &c {
@@ -529,13 +549,16 @@ fn worker(v: Venue) {
                 if i.src.is_empty() || i.r.is_some() {
                     continue;
                 }
-                match Reader::open(&i.src) {
+                match Reader::open(split_src(&i.src).0) {
                     Some(rd) if (1..=MAX_CHANNELS).contains(&rd.channels()) => {
                         if rd.rate() != RATE {
                             why.push(format!("POSITION {}: {} Hz (the {} runs at 48 kHz)", k + 1, rd.rate(), v.name()));
                         }
                         i.cursor = rd.head().unwrap_or(0);
-                        lock(place(v)).positions[k].label = rd.label();
+                        lock(place(v)).positions[k].label = match split_src(&i.src).1 {
+                            Some(ch) => format!("{} · CH {}", rd.label(), ch + 1),
+                            None => rd.label(),
+                        };
                         i.r = Some(rd);
                     }
                     Some(rd) => why.push(format!("POSITION {}: {} channels (1 … {MAX_CHANNELS})", k + 1, rd.channels())),
@@ -729,6 +752,14 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_position_takes_one_channel_with_hash_n() {
+        assert_eq!(split_src("wbs-flow-bit-spitter-arp#3"), ("wbs-flow-bit-spitter-arp", Some(2)));
+        assert_eq!(split_src("wbs-flow-bit-spitter-arp"), ("wbs-flow-bit-spitter-arp", None));
+        assert_eq!(split_src("odd#name"), ("odd#name", None));
+        assert_eq!(split_src("x#0"), ("x#0", None));
+    }
 
     #[test]
     fn sixteen_marks_each_place() {
