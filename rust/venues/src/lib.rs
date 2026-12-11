@@ -46,7 +46,9 @@
 //!      {zone: 1…16, src?, tb_src?, level_db?, mute?, dim?, mono?, talk?, x?, y?, name?, home?: true}
 //!      {zone_add: name?}   {zone_remove: 1…16}            the PA's zones (zones.rs), each an M495 on the XTM
 //!      GET adds zones: [{n, name, x, y, home: [x, y], src, label, tb_src, tb_label, level_db, mute, dim, mono, talk,
-//!                  channels, out_flow, out_dbfs}], zones_max, subs: [flow] ×8
+//!                  keyed, key_flow, channels, out_flow, out_dbfs}], zones_max, subs: [flow] ×8
+//!      a zone's talkback ("" tb_src) is its key on the intercom, COMS ZONE<n> (wbs-coms-zone<n>): heard, the
+//!      programme dipped, while TALK is held or the key carries a voice (−50 dBFS, held 0.5 s)
 //! Kept in venues.json beside the log.
 
 mod pan;
@@ -315,7 +317,7 @@ pub fn status(v: Venue) -> Value {
     let zs: Vec<Value> = s.zones.iter().enumerate().map(|(k, z)| json!({
         "n": k + 1, "name": z.name, "x": z.x, "y": z.y, "home": homes.get(k).map(|h| json!([h.1 .0, h.1 .1])),
         "src": z.src, "label": z.label, "tb_src": z.tb_src, "tb_label": z.tb_label, "level_db": z.level_db,
-        "mute": z.mute, "dim": z.dim, "mono": z.mono, "talk": z.talk,
+        "mute": z.mute, "dim": z.dim, "mono": z.mono, "talk": z.talk, "keyed": z.hold > 0, "key_flow": zones::key_flow(k),
         "channels": z.out.as_ref().map(|f| f.channel_count).unwrap_or(0), "out_flow": zones::out_id(v, k), "out_dbfs": db(&z.peak),
     })).collect();
     json!({
@@ -676,7 +678,7 @@ fn worker(v: Venue) {
                     *i = In { src: w.clone(), r: None, cursor: 0 };
                 }
             }
-            let zw: Vec<(String, String)> = lock(place(v)).zones.iter().map(|z| (z.src.clone(), z.tb_src.clone())).collect();
+            let zw: Vec<(String, String)> = lock(place(v)).zones.iter().enumerate().map(|(k, z)| (z.src.clone(), zones::tb_of(k, &z.tb_src))).collect();
             zin.resize_with(zw.len(), || (In { src: String::new(), r: None, cursor: 0 }, In { src: String::new(), r: None, cursor: 0 }));
             for ((a, b), (sa, sb)) in zin.iter_mut().zip(&zw) {
                 if a.src != *sa {
@@ -837,9 +839,12 @@ fn worker(v: Venue) {
                     let m: Vec<f64> = (0..n).map(|i| buf.iter().map(|c| c[i]).sum::<f64>() * k1).collect();
                     buf.iter_mut().for_each(|c| c.copy_from_slice(&m));
                 }
-                let db = z.level_db + if z.dim { zones::DIM_DB } else { 0.0 } + if z.talk && !z.tb_src.is_empty() { zones::TALK_DIP_DB } else { 0.0 };
+                // heard while TALK is held, or while its intercom key (or the talkback picked) carries a voice
+                if tb.iter().any(|x| x.abs() > zones::KEYED) { z.hold = zones::KEY_HOLD } else { z.hold = z.hold.saturating_sub(n) }
+                let heard = (z.talk || z.hold > 0) && !tb.is_empty();
+                let db = z.level_db + if z.dim { zones::DIM_DB } else { 0.0 } + if heard { zones::TALK_DIP_DB } else { 0.0 };
                 let t = if z.mute { 0.0 } else { level_gain(db.max(LEVEL_RANGE[0] + 0.1)) * if z.level_db <= LEVEL_RANGE[0] { 0.0 } else { 1.0 } };
-                let tt = if z.talk && !tb.is_empty() && !z.mute { 1.0 } else { 0.0 };
+                let tt = if heard && !z.mute { 1.0 } else { 0.0 };
                 let (mut g, mut tg) = (z.g, z.tg);
                 for i in 0..n {
                     g += (t - g) * step;

@@ -50,15 +50,33 @@ pub struct Zone {
     pub talk: bool,
     pub g: f64,
     pub tg: f64,
+    /// samples the intercom key stays heard after it goes quiet
+    pub hold: usize,
     pub peak: Vec<f32>,
     pub out: Option<Arc<MxlFlow>>,
 }
 
 impl Zone {
     pub fn new(name: &str, (x, y): (f64, f64)) -> Zone {
-        Zone { name: name.into(), x, y, src: SRC0.into(), label: String::new(), level_db: 0.0, mute: false, dim: false, mono: false, tb_src: String::new(), tb_label: String::new(), talk: false, g: 0.0, tg: 0.0, peak: Vec::new(), out: None }
+        Zone { name: name.into(), x, y, src: SRC0.into(), label: String::new(), level_db: 0.0, mute: false, dim: false, mono: false, tb_src: String::new(), tb_label: String::new(), talk: false, g: 0.0, tg: 0.0, hold: 0, peak: Vec::new(), out: None }
     }
 }
+
+/// Zone `k`'s key on the intercom (user, 2026-12-10: "each outspeaker M495 needs a key on the intercom"): COMS's
+/// ZONE<n> destination, its flow wbs-coms-zone<n>; a zone's talkback when none other is picked ("" = its key).
+pub fn key_flow(k: usize) -> String {
+    format!("wbs-coms-zone{}", k + 1)
+}
+
+/// the talkback zone `k` hears: the one picked, else its intercom key
+pub fn tb_of(k: usize, tb_src: &str) -> String {
+    if tb_src.is_empty() { key_flow(k) } else { tb_src.to_string() }
+}
+
+/// the intercom key heard: louder than this (−50 dBFS) …
+pub const KEYED: f64 = 0.003_162;
+/// … and held this long after (0.5 s)
+pub const KEY_HOLD: usize = 24_000;
 
 pub fn out_id(v: Venue, k: usize) -> String {
     format!("wbs-{}-zone-{}", v.key(), k + 1)
