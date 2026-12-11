@@ -17,7 +17,7 @@ import { squareVuSvg, moveDial, SQVU_DEFS } from '../../src/modules/square-vu';
 import { dotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
 import { ELMA_KNOB } from '../../WebRouter/src/ams81';
-import { winkKey } from '../../Faders.WBSps.ca/web/M470F';
+import { wink } from '../../Faders.WBSps.ca/web/M470F';
 import { onPlacement } from '../../src/modules/venue/current';
 
 const DAEMON = 'http://localhost:8467';
@@ -51,10 +51,11 @@ const KEYS: [string, string, (z: Zone) => boolean, (z: Zone) => string][] = [
 ];
 
 function m495(z: Zone, online: boolean): string {
-  const keys = KEYS.map(([l, t, on]) => {
-    const sub = l === 'SUB' && on(z) ? `S${SUB.exec(z.src)![1]}` : l;
-    return winkKey(`data-ls-src="${l}" data-ls-zone="${z.n}"`, on(z), 'green', sub, `${l}: ${t}`).replace(online ? ' disabled' : '', '');
-  }).join('');
+  // tall wink keys, each named on the panel to its left (user, 2026-12-10: "these need their input labels on the left
+  // of the buttons", "the buttons need to be tall", "not wide")
+  const row = (silk: string, key: string) => `<span class="mf-silk">${silk}</span>${online ? key.replace(' disabled', '') : key}`;
+  const keys = KEYS.map(([l, t, on]) =>
+    row(l === 'SUB' && on(z) ? `SUB ${SUB.exec(z.src)![1]}` : l, wink(`data-ls-src="${l}" data-ls-zone="${z.n}"`, on(z), `${l}: ${t}`, 'green'))).join('');
   const other = !KEYS.some(([, , on]) => on(z)) && z.src ? `<span class="ls-other" title="${esc(z.label || z.src)}">${dotName(z.label || z.src, 8, '', 'red')}</span>` : '';
   const tb = z.tb_src ? (z.tb_label || z.tb_src) : `its intercom key ZONE ${z.n}`;
   return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${z.n}" aria-label="${esc(`M495 ${z.name}`)}">
@@ -64,12 +65,12 @@ function m495(z: Zone, online: boolean): string {
       <div class="ls-vu" data-ls-vu="${z.n}" title="${esc(`${z.out_flow}: what leaves for the loudspeakers`)}">${squareVuSvg(undefined, 'crop')}</div>
       <div class="ls-keys">${keys}</div>
       ${other}
-      <div class="ls-row">
-        ${winkKey(`data-ls-k="mute" data-ls-zone="${z.n}"`, z.mute, 'red', 'MUTE', 'MUTE (the relay; its LED lit)')}
-        ${winkKey(`data-ls-k="dim" data-ls-zone="${z.n}"`, z.dim, 'amber', 'DIM', 'DIM −20 dB')}
-        ${winkKey(`data-ls-k="mono" data-ls-zone="${z.n}"`, z.mono, 'amber', 'MONO', 'MONO')}
+      <div class="ls-keys">
+        ${row('MUTE', wink(`data-ls-k="mute" data-ls-zone="${z.n}"`, z.mute, 'MUTE (the relay; its LED lit)', true))}
+        ${row('DIM', wink(`data-ls-k="dim" data-ls-zone="${z.n}"`, z.dim, 'DIM −20 dB'))}
+        ${row('MONO', wink(`data-ls-k="mono" data-ls-zone="${z.n}"`, z.mono, 'MONO'))}
+        ${row('TALK', wink(`data-ls-talk="${z.n}"`, z.talk || !!z.keyed, `TALK (held): ${tb} to these loudspeakers, the programme dipped 15 dB`, true))}
       </div>
-      ${winkKey(`data-ls-talk="${z.n}"`, z.talk || !!z.keyed, 'red', 'TALK', `TALK (held): ${tb} to these loudspeakers, the programme dipped 15 dB`)}
       <div class="wr-pan ls-level" style="--rot:${rot(z.level_db)}deg">${ELMA_KNOB}
         <input type="range" class="wr-mix-pan" data-ls-level="${z.n}" min="${LEVEL[0]}" max="${LEVEL[1]}" step="0.5" value="${z.level_db}" aria-label="${esc(`${z.name} level`)}" title="${esc(`LEVEL ${fmt(z.level_db)} (double-click: 0 dB)`)}"${online ? '' : ' disabled'}></div>
       <span class="mf-lbl">LEVEL</span>
