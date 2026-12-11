@@ -5,8 +5,8 @@
  *   M456   STAGE     eight wide: the set (set.ts) fills the face
  *   M456B  POSITION  the position picked on the set: its yellow name, a red input selector (its source), BACK / NEXT,
  *                    its LEVEL (how tall it stands), a signal lamp, ON
- *   M477   MASTER ×3 each its own mix of the stage (user, 2026-12-06: "needs 2 more M477"): FORMAT (2.0 / 4.0 / 5.1),
- *                    its VU, MASTER LEVEL; the set draws the speakers of the one touched last
+ *   M477   RETURN ×3 (was MASTER: the return from the PA (user, 2026-12-10: "this really isnt a master level... its actually a return... from the pa system", "the console creates the master")), each a speaker set's own mix of the stage (user, 2026-12-06: "needs 2 more M477"): FORMAT (2.0 / 4.0 / 5.1),
+ *                    its VU, RETURN LEVEL; the set draws the speakers of the one touched last
  */
 
 import { demoScrew } from '../../src/modules/venue/meter-column';
@@ -24,7 +24,7 @@ export const levelKnob = (): PanelKnob => ({
   scale: [[-60, 'OFF'], [-20, '-20'], [0, '0'], [10, '+10']], fmt: fmtDb,
 });
 export const masterKnob = (): PanelKnob => ({
-  kind: 'knob', key: 'mlv', label: 'MASTER LEVEL', at: [STRIP / 2, 30], d: 12, min: LEVEL[0], max: LEVEL[1], step: 0.5, unit: 'dB',
+  kind: 'knob', key: 'mlv', label: 'RETURN LEVEL', at: [STRIP / 2, 30], d: 12, min: LEVEL[0], max: LEVEL[1], step: 0.5, unit: 'dB',
   scale: [[-60, 'OFF'], [-20, '-20'], [0, '0'], [10, '+10']], fmt: fmtDb,
 });
 
@@ -55,7 +55,7 @@ const masterPanel: Panel = {
       { kind: 'push' as const, key: 'fmt', label: `FORMAT ${f}`, at: [cx + 11, 112 - i * 15] as [number, number], d: 7, colour: 'black' as const, value: i },
       { kind: 'text' as const, at: [cx + 11, 105.8 - i * 15] as [number, number], s: f, size: 2.2 },
     ]),
-    masterKnob(), { kind: 'text', at: [cx, 14.5], s: 'MASTER LEVEL', size: 2.1 },
+    masterKnob(), { kind: 'text', at: [cx, 14.5], s: 'RETURN LEVEL', size: 2.1 },
   ],
 };
 
@@ -94,9 +94,9 @@ export function masterHtml(m: number, shown: boolean): string {
   const x = stage.master(m);
   const s = { fmt: Math.max(0, FORMATS.indexOf(x.format)), mlv: x.master_db };
   return `<div class="ir-slot st-slot" data-rack-units="1" data-st-slot="master${m}">
-    <section class="wbs-mod ir-mod st-mod${shown ? ' st-shown' : ''}" data-st="MASTER${m}" aria-label="M477 MASTER ${m}" title="M477 Master ${m}: a ${esc(x.format)} mix of the stage, transmitted as ${esc(x.out_flow)}${shown ? ' (its speakers on the set)' : ' (click: its speakers on the set)'}">
+    <section class="wbs-mod ir-mod st-mod${shown ? ' st-shown' : ''}" data-st="MASTER${m}" aria-label="M477 RETURN ${m}" title="M477 Return ${m}: what leaves speaker set ${m}, a ${esc(x.format)} mix of the stage, transmitted as ${esc(x.out_flow)}${shown ? ' (its speakers on the set)' : ' (click: its speakers on the set)'}">
       <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M477</span></div>
       <div class="wbs-mod-grp ir-panel-grp${stage.online ? '' : ' ir-idle'}">${panelHtml({ id: `MASTER${m}` }, masterPanel, s)}</div>
-      <div class="wbs-mod-does">MASTER ${m}</div>
+      <div class="wbs-mod-does">RETURN ${m}</div>
     </section></div>`;
 }
