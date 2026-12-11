@@ -113,7 +113,8 @@ pub fn drop_out(z: &mut Zone) {
 /// Where each place's zones start: (name, home mark). Across is −1 … +1, into the place its own y range (clamped).
 pub fn zones0(v: Venue) -> Vec<(String, (f64, f64))> {
     let ring = |n: usize, count: usize, r: f64| {
-        let a = n as f64 / count as f64 * std::f64::consts::TAU;
+        // half a step round: the corners between the sides (the CONCOURSE / PRESS / N / S marks stand on the sides)
+        let a = (n as f64 + 0.5) / count as f64 * std::f64::consts::TAU;
         (r * a.sin(), r * a.cos())
     };
     let named = |z: &[(&str, (f64, f64))]| z.iter().map(|(n, p)| (n.to_string(), *p)).collect::<Vec<_>>();
