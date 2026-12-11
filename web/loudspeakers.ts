@@ -169,7 +169,11 @@ export class LoudspeakersView {
     } finally {
       this.busy = false;
     }
-    try { localStorage.setItem(COMS_ZONES, JSON.stringify(this.zones.map((z) => z.name))); } catch { /* none */ }
+    // the zones' names for the INTERCOM's MATRIX: told when they change (it draws only then, XTM#66, not every poll)
+    const zones = JSON.stringify(this.zones.map((z) => z.name));
+    try {
+      if (localStorage.getItem(COMS_ZONES) !== zones) { localStorage.setItem(COMS_ZONES, zones); window.dispatchEvent(new Event('xtm-coms-zones')); }
+    } catch { /* none */ }
     const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.mono, z.talk, z.keyed, z.level_db])]);
     if (shape !== this.shape && !this.held) { this.shape = shape; this.render(); }
   }

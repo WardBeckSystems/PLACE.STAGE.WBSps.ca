@@ -11,7 +11,7 @@
 import { PPP, pushOfY, yOfPush } from '../../src/modules/venue/faces';
 import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../src/modules/insert-rack';
 import { racks } from '../../src/audio/engine/racks';
-import { shownFrames } from '../../src/modules/visible-loop';
+import { shownFrames, drawWhenShown } from '../../src/modules/visible-loop';
 import { setDotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotKeyboard, type DotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
 import { stage, NAMES, posName, setPosName, POSITIONS, FORMATS, MASTERS } from './stage';
@@ -47,7 +47,7 @@ export class StageView {
       setZ: (n, z) => stage.setPos(n, { z: Math.max(-1, Math.min(1, z)) }),
       mix: OUTS[0], watch: (el) => stage.watch(el), onChange: (cb) => stage.onChange(cb),
     });
-    racks.onChange(() => this.render()); // the flows the selector offers
+    racks.onChange(drawWhenShown(this.el, () => this.render())); // the flows the selector offers
     racks.watch(this.el);
     this.render();
     this.el.addEventListener('change', (e) => {
