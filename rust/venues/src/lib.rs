@@ -43,11 +43,17 @@
 //! POST the same    {n: 1…16, flow?, x?, y?, z?: −1…1, level_db?, on?}   or   {master: 1, format?, master_db?}
 //!      /api/sports | /api/places also {pick: {key, name, half: [w, d] m, near m, room: [a, b] | null, hall, late,
 //!                  home: [[x, y]] ×16}}; their GET says {pick: {key, name}}
+//!      {zone: 1…16, src?, tb_src?, level_db?, mute?, dim?, mono?, talk?, x?, y?, name?, home?: true}
+//!      {zone_add: name?}   {zone_remove: 1…16}            the PA's zones (zones.rs), each an M495 on the XTM
+//!      GET adds zones: [{n, name, x, y, home: [x, y], src, label, tb_src, tb_label, level_db, mute, dim, mono, talk,
+//!                  channels, out_flow, out_dbfs}], zones_max, subs: [flow] ×8
 //! Kept in venues.json beside the log.
 
 mod pan;
 mod plugin;
 mod room;
+pub mod zones;
+use zones::{Zone, ZONES_MAX};
 pub use pan::{channels_of, delay_s, direction, distance_gain, picked, room_send, Picked, Sport, Venue, VENUES};
 pub use plugin::plug;
 
@@ -260,6 +266,8 @@ struct Master {
 
 struct Place {
     positions: Vec<Position>,
+    /// the PA's zones (zones.rs)
+    zones: Vec<Zone>,
     master: Master,
     error: String,
     /// a picked place: where each field's marks were moved (its key → x, y ×16)
@@ -276,6 +284,7 @@ fn place(v: Venue) -> &'static Mutex<Place> {
         VENUES.map(|v| {
             Mutex::new(Place {
                 positions: (0..POSITIONS).map(|n| Position::new(v, n)).collect(),
+                zones: zones::zones0(v).iter().map(|(n, p)| Zone::new(n, *p)).collect(),
                 master: Master { format: v.format0().into(), master_db: 0.0, g: 0.0, peak: Vec::new(), out: None },
                 error: String::new(),
                 marks: HashMap::new(),
@@ -302,9 +311,17 @@ pub fn status(v: Venue) -> Value {
         .collect();
     let m = &s.master;
     let pick = picked(v).map(|p| json!({"key": p.key, "name": p.name}));
+    let homes = zones::zones0(v);
+    let zs: Vec<Value> = s.zones.iter().enumerate().map(|(k, z)| json!({
+        "n": k + 1, "name": z.name, "x": z.x, "y": z.y, "home": homes.get(k).map(|h| json!([h.1 .0, h.1 .1])),
+        "src": z.src, "label": z.label, "tb_src": z.tb_src, "tb_label": z.tb_label, "level_db": z.level_db,
+        "mute": z.mute, "dim": z.dim, "mono": z.mono, "talk": z.talk,
+        "channels": z.out.as_ref().map(|f| f.channel_count).unwrap_or(0), "out_flow": zones::out_id(v, k), "out_dbfs": db(&z.peak),
+    })).collect();
     json!({
         "venue": v.key(), "pick": pick, "positions": positions,
         "master": {"format": m.format, "master_db": m.master_db, "channels": channels_of(&m.format), "out_flow": out_id(v), "out_label": out_label(v), "out_dbfs": db(&m.peak)},
+        "zones": zs, "zones_max": ZONES_MAX, "subs": (1..=8).map(zones::sub_flow).collect::<Vec<_>>(),
         "error": s.error, "level_range": LEVEL_RANGE, "formats": FORMATS, "y_range": v.y_range(),
     })
 }
@@ -356,8 +373,90 @@ fn pick(v: Venue, q: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// A zone's source: a flow (or `flow#n`), `mix` or "" (none); never a place's own zone (feedback).
+fn zone_src(d: &Map<String, Value>, k: &str) -> Result<Option<String>, String> {
+    let Some(f) = d.get(k) else { return Ok(None) };
+    let f = f.as_str().ok_or(format!("{k} must be a flow id, \"mix\" or \"\""))?.trim().to_string();
+    let id = split_src(&f).0;
+    if id.contains("-zone-") && id.starts_with("wbs-") {
+        return Err(format!("a zone cannot take a zone {f}"));
+    }
+    if VENUES.iter().any(|x| out_id(*x) == id) {
+        return Err(format!("the place's own mix is \"mix\", not {f}"));
+    }
+    Ok(Some(f))
+}
+
+/// The PA's zones: one changed, one added, one taken away.
+fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
+    let mut s = lock(place(v));
+    if let Some(name) = d.get("zone_add") {
+        if s.zones.len() >= ZONES_MAX {
+            return Err(format!("{ZONES_MAX} zones at most"));
+        }
+        let k = s.zones.len();
+        let name = name.as_str().filter(|n| !n.trim().is_empty()).map(|n| n.trim().to_uppercase()).unwrap_or(format!("ZONE {}", k + 1));
+        s.zones.push(Zone::new(&name, v.clamp(0.0, 0.0)));
+        REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+        return Ok(());
+    }
+    if let Some(n) = d.get("zone_remove") {
+        let k = n.as_u64().filter(|n| (1..=s.zones.len() as u64).contains(n)).ok_or("zone_remove: no such zone")? as usize - 1;
+        // the last one's flow goes; the others shift down a number (their flows are made again under it)
+        for z in s.zones.iter_mut().skip(k) {
+            zones::drop_out(z);
+        }
+        s.zones.remove(k);
+        REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+        return Ok(());
+    }
+    let n = d.get("zone").and_then(Value::as_u64).filter(|n| (1..=s.zones.len() as u64).contains(n)).ok_or(format!("zone must be 1 … {}", s.zones.len()))? as usize - 1;
+    let (src, tb) = (zone_src(d, "src")?, zone_src(d, "tb_src")?);
+    let home = zones::zones0(v).get(n).map(|h| h.1).unwrap_or((0.0, 0.0));
+    let z = &mut s.zones[n];
+    let mut reopen = false;
+    if let Some(f) = src.filter(|f| *f != z.src) {
+        z.src = f;
+        z.label.clear();
+        reopen = true;
+    }
+    if let Some(f) = tb.filter(|f| *f != z.tb_src) {
+        z.tb_src = f;
+        z.tb_label.clear();
+        reopen = true;
+    }
+    if let Some(l) = num(d, "level_db", LEVEL_RANGE)? {
+        z.level_db = l;
+    }
+    for (k, b) in [("mute", &mut z.mute), ("dim", &mut z.dim), ("mono", &mut z.mono), ("talk", &mut z.talk)] {
+        if let Some(o) = d.get(k) {
+            *b = wbs_pyshim::truthy(o);
+        }
+    }
+    if let Some(name) = d.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()) {
+        z.name = name.trim().to_uppercase().chars().take(16).collect();
+    }
+    if d.get("home").is_some_and(wbs_pyshim::truthy) {
+        (z.x, z.y) = home;
+    }
+    let (mut x, mut y) = (z.x, z.y);
+    if let Some(a) = num(d, "x", [-1.0, 1.0])? {
+        x = a;
+    }
+    if let Some(b) = num(d, "y", v.y_range())? {
+        y = b;
+    }
+    (z.x, z.y) = v.clamp(x, y);
+    if reopen {
+        REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+    }
+    Ok(())
+}
+
 pub fn post(v: Venue, d: &Map<String, Value>) -> Result<Value, String> {
-    if let Some(q) = d.get("pick") {
+    if d.contains_key("zone") || d.contains_key("zone_add") || d.contains_key("zone_remove") {
+        post_zone(v, d)?;
+    } else if let Some(q) = d.get("pick") {
         pick(v, q)?;
     } else if let Some(n) = d.get("n") {
         let n = n.as_u64().filter(|n| (1..=POSITIONS as u64).contains(n)).ok_or(format!("n must be 1 … {POSITIONS}"))? as usize - 1;
@@ -449,6 +548,41 @@ impl In {
         }
         a
     }
+    /// `n` samples of every channel (or the one picked, flow#n), short reads padded with silence; empty: not open
+    fn take(&mut self, n: usize) -> Vec<Vec<f64>> {
+        if self.r.is_none() {
+            return Vec::new();
+        }
+        let a = self.avail().min(n);
+        let Some(r) = &self.r else { return Vec::new() };
+        let len = r.len().max(1);
+        let mut c = r.read(self.cursor, a);
+        self.cursor = (self.cursor + a) % len;
+        if let (_, Some(ch)) = split_src(&self.src) {
+            if !c.is_empty() {
+                let ch = ch.min(c.len() - 1);
+                c = vec![c.swap_remove(ch)];
+            }
+        }
+        c.into_iter().map(|ch| { let mut v: Vec<f64> = ch.into_iter().map(f64::from).collect(); v.resize(n, 0.0); v }).collect()
+    }
+    /// Open its flow, if it can: Ok(the label shown), Err(why not); None: nothing to open
+    fn open(&mut self) -> Option<Result<String, String>> {
+        if self.src.is_empty() || self.src == zones::MIX || self.r.is_some() {
+            return None;
+        }
+        Some(match Reader::open(split_src(&self.src).0) {
+            Some(rd) if (1..=MAX_CHANNELS).contains(&rd.channels()) && rd.rate() == RATE => {
+                self.cursor = rd.head().unwrap_or(0);
+                let l = match split_src(&self.src).1 { Some(ch) => format!("{} · CH {}", rd.label(), ch + 1), None => rd.label() };
+                self.r = Some(rd);
+                Ok(l)
+            }
+            Some(rd) if rd.rate() != RATE => Err(format!("{} Hz (48 kHz here)", rd.rate())),
+            Some(rd) => Err(format!("{} channels (1 … {MAX_CHANNELS})", rd.channels())),
+            None => Err(format!("{} not found", self.src)),
+        })
+    }
     fn take_mono(&mut self, n: usize) -> Vec<f64> {
         if self.r.is_none() {
             return Vec::new();
@@ -520,6 +654,8 @@ fn worker(v: Venue) {
     let rev = &REV[idx(v)];
     let mut seen = u64::MAX;
     let mut ins: Vec<In> = Vec::new();
+    // each zone's programme and talkback
+    let mut zin: Vec<(In, In)> = Vec::new();
     let mut tries = Instant::now() - Duration::from_secs(10);
     let mut quiet = Instant::now();
     let step = 1.0 - (-1.0 / (RAMP_S * RATE as f64)).exp();
@@ -540,9 +676,20 @@ fn worker(v: Venue) {
                     *i = In { src: w.clone(), r: None, cursor: 0 };
                 }
             }
+            let zw: Vec<(String, String)> = lock(place(v)).zones.iter().map(|z| (z.src.clone(), z.tb_src.clone())).collect();
+            zin.resize_with(zw.len(), || (In { src: String::new(), r: None, cursor: 0 }, In { src: String::new(), r: None, cursor: 0 }));
+            for ((a, b), (sa, sb)) in zin.iter_mut().zip(&zw) {
+                if a.src != *sa {
+                    *a = In { src: sa.clone(), r: None, cursor: 0 };
+                }
+                if b.src != *sb {
+                    *b = In { src: sb.clone(), r: None, cursor: 0 };
+                }
+            }
             tries = Instant::now() - Duration::from_secs(10);
         }
-        if ins.iter().any(|i| !i.src.is_empty() && i.r.is_none()) && tries.elapsed() >= Duration::from_secs(1) {
+        let closed = |i: &In| !i.src.is_empty() && i.src != zones::MIX && i.r.is_none();
+        if (ins.iter().any(closed) || zin.iter().any(|(a, b)| closed(a) || closed(b))) && tries.elapsed() >= Duration::from_secs(1) {
             tries = Instant::now();
             let mut why = Vec::new();
             for (k, i) in ins.iter_mut().enumerate() {
@@ -563,6 +710,19 @@ fn worker(v: Venue) {
                     }
                     Some(rd) => why.push(format!("POSITION {}: {} channels (1 … {MAX_CHANNELS})", k + 1, rd.channels())),
                     None => why.push(format!("POSITION {}: {} not found", k + 1, i.src)),
+                }
+            }
+            for (k, (a, b)) in zin.iter_mut().enumerate() {
+                for (i, tb) in [(a, false), (b, true)] {
+                    match i.open() {
+                        Some(Ok(l)) => {
+                            if let Some(z) = lock(place(v)).zones.get_mut(k) {
+                                if tb { z.tb_label = l } else { z.label = l }
+                            }
+                        }
+                        Some(Err(e)) => why.push(format!("ZONE {}{}: {e}", k + 1, if tb { " TALKBACK" } else { "" })),
+                        None => {}
+                    }
                 }
             }
             lock(place(v)).error = why.join("; ");
@@ -664,6 +824,41 @@ fn worker(v: Venue) {
             peaks(&f, &mut s.master.peak);
         }
         wbs_mxl::write_planar(&out, &mix);
+        // the PA's zones: each its source (the mix, a bus, a sub …), its level, MUTE / DIM / MONO, its talkback
+        let progs: Vec<(Vec<Vec<f64>>, Vec<f64>)> = zin.iter_mut().map(|(a, b)| (if a.src == zones::MIX { mix.clone() } else { a.take(n) }, b.take_mono(n))).collect();
+        let mut writes = Vec::new();
+        {
+            let mut s = lock(place(v));
+            for (k, (z, (prog, tb))) in s.zones.iter_mut().zip(progs).enumerate() {
+                let wide = z.out.as_ref().map(|f| f.channel_count).unwrap_or(2);
+                let mut buf = if prog.is_empty() { vec![vec![0.0; n]; wide] } else { prog };
+                if z.mono && buf.len() > 1 {
+                    let k1 = 1.0 / buf.len() as f64;
+                    let m: Vec<f64> = (0..n).map(|i| buf.iter().map(|c| c[i]).sum::<f64>() * k1).collect();
+                    buf.iter_mut().for_each(|c| c.copy_from_slice(&m));
+                }
+                let db = z.level_db + if z.dim { zones::DIM_DB } else { 0.0 } + if z.talk && !z.tb_src.is_empty() { zones::TALK_DIP_DB } else { 0.0 };
+                let t = if z.mute { 0.0 } else { level_gain(db.max(LEVEL_RANGE[0] + 0.1)) * if z.level_db <= LEVEL_RANGE[0] { 0.0 } else { 1.0 } };
+                let tt = if z.talk && !tb.is_empty() && !z.mute { 1.0 } else { 0.0 };
+                let (mut g, mut tg) = (z.g, z.tg);
+                for i in 0..n {
+                    g += (t - g) * step;
+                    tg += (tt - tg) * step;
+                    let talk = tb.get(i).copied().unwrap_or(0.0) * tg;
+                    for c in buf.iter_mut() {
+                        c[i] = c[i] * g + talk;
+                    }
+                }
+                (z.g, z.tg) = (g, tg);
+                let f: Vec<Vec<f32>> = buf.iter().map(|c| c.iter().map(|x| *x as f32).collect()).collect();
+                peaks(&f, &mut z.peak);
+                let out = zones::ensure(v, k, z, buf.len());
+                writes.push((out, buf));
+            }
+        }
+        for (out, buf) in writes {
+            wbs_mxl::write_planar(&out, &buf);
+        }
         std::thread::sleep(Duration::from_millis(2));
     }
 }
@@ -681,6 +876,8 @@ fn save() {
         let mut o = json!({
             "master": {"format": s.master.format, "master_db": s.master.master_db},
             "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>(),
+            "zones": s.zones.iter().map(|z| json!({"name": z.name, "x": z.x, "y": z.y, "src": z.src, "tb_src": z.tb_src, "level_db": z.level_db,
+                "mute": z.mute, "dim": z.dim, "mono": z.mono})).collect::<Vec<_>>(),
         });
         if let Some(p) = picked(v) {
             o["pick"] = json!({"key": p.key, "name": p.name, "half": [p.sport.half.0, p.sport.half.1], "near": p.sport.near,
@@ -720,6 +917,17 @@ fn restore() {
                 s.master.format = fmt.to_string();
             }
             s.master.master_db = f(m, "master_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
+        }
+        if let Some(zs) = x.get("zones").and_then(Value::as_array) {
+            s.zones = zs.iter().take(ZONES_MAX).map(|q| {
+                let mut z = Zone::new(q.get("name").and_then(Value::as_str).unwrap_or("ZONE"), v.clamp(f(q, "x", 0.0), f(q, "y", 0.0)));
+                z.src = q.get("src").and_then(Value::as_str).unwrap_or(zones::SRC0).to_string();
+                z.tb_src = q.get("tb_src").and_then(Value::as_str).unwrap_or_default().to_string();
+                z.level_db = f(q, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
+                let b = |k: &str| q.get(k).and_then(Value::as_bool).unwrap_or(false);
+                (z.mute, z.dim, z.mono) = (b("mute"), b("dim"), b("mono"));
+                z
+            }).collect();
         }
         if let Some(ps) = x.get("positions").and_then(Value::as_array) {
             for (k, q) in ps.iter().take(POSITIONS).enumerate() {
