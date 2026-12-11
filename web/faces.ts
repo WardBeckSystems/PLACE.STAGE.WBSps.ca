@@ -14,6 +14,7 @@ import { PPP, pushOfY } from '../../src/modules/venue/faces';
 import type { Panel, PanelKnob } from '../../src/modules/insert-rack';
 import { panelHtml, vuSize } from '../../src/modules/insert-rack';
 import { racks } from '../../src/audio/engine/racks';
+import { flowOptions } from '../../src/modules/flow-options';
 import { stage, FORMATS, OUTS, LEVEL, fmtDb } from './stage';
 
 export const STRIP = 40.64;
@@ -61,10 +62,10 @@ const masterPanel: Panel = {
 
 /** A red input selector: any MXL flow but the stage's own mix. */
 function pick(n: number, cur: string, label: string): string {
-  const opts = racks.flows.filter((f) => !OUTS.includes(f.id))
-    .map((f) => `<option value="${esc(f.id)}"${f.id === cur ? ' selected' : ''} title="${esc(`${f.domain} · ${f.channels} ch`)}">${esc(f.label)} (${f.channels})</option>`).join('');
+  // the flows' options built once, shared by every picker; the picked one alone until it opens (XTM#65)
+  const { attr, opts } = flowOptions('stage', (f) => OUTS.includes(f.id), cur);
   const lost = cur && !racks.flows.some((f) => f.id === cur) ? `<option value="${esc(cur)}" selected>${esc(label || cur)}</option>` : '';
-  return `<select class="ir-rx-pick" data-st-input="${n}" data-dm-cols="8" data-dm-rows="2" aria-label="${esc(`POSITION ${n} source`)}"${stage.online ? '' : ' disabled title="Start the Ward-Beck Audio Tap: it does the mixing"'}><option value="">${stage.online ? `POS ${n} —` : 'no TAP'}</option>${lost}${opts}</select>`;
+  return `<select class="ir-rx-pick"${attr} data-st-input="${n}" data-dm-cols="8" data-dm-rows="2" aria-label="${esc(`POSITION ${n} source`)}"${stage.online ? '' : ' disabled title="Start the Ward-Beck Audio Tap: it does the mixing"'}><option value="">${stage.online ? `POS ${n} —` : 'no TAP'}</option>${lost}${opts}</select>`;
 }
 
 /** M456 STAGE: the set fills the face (its canvas made once, kept across redraws). */
