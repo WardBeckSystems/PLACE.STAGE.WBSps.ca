@@ -179,6 +179,8 @@ mod tests {
             }
         }
         assert_eq!(zones0(Venue::Stadium).len(), ZONES_MAX);
-        assert_eq!(zones0(Venue::Studio).iter().map(|z| z.0.as_str()).collect::<Vec<_>>(), ["LIVE ROOM", "CONTROL ROOM"]);
+        assert_eq!(zones0(Venue::Studio).iter().map(|z| z.0.as_str()).collect::<Vec<_>>(), ["LIVE RM", "CONTROL"]);
+        assert!(VENUES.iter().all(|v| zones0(*v).iter().all(|z| z.0.chars().count() <= 8)));
+        assert_eq!(name8("Section 10"), "SECT 10");
     }
 }
