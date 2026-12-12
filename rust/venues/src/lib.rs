@@ -439,7 +439,7 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
         }
     }
     if let Some(name) = d.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()) {
-        z.name = name.trim().to_uppercase().chars().take(16).collect();
+        z.name = zones::name8(name);
     }
     if d.get("home").is_some_and(wbs_pyshim::truthy) {
         (z.x, z.y) = home;
@@ -928,7 +928,7 @@ fn restore() {
         }
         if let Some(zs) = x.get("zones").and_then(Value::as_array) {
             s.zones = zs.iter().take(ZONES_MAX).map(|q| {
-                let mut z = Zone::new(q.get("name").and_then(Value::as_str).unwrap_or("ZONE"), v.clamp(f(q, "x", 0.0), f(q, "y", 0.0)));
+                let mut z = Zone::new(&zones::name8(q.get("name").and_then(Value::as_str).unwrap_or("ZONE")), v.clamp(f(q, "x", 0.0), f(q, "y", 0.0)));
                 z.src = q.get("src").and_then(Value::as_str).unwrap_or(zones::SRC0).to_string();
                 z.tb_src = q.get("tb_src").and_then(Value::as_str).unwrap_or_default().to_string();
                 z.level_db = f(q, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);

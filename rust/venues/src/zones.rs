@@ -114,6 +114,18 @@ pub fn drop_out(z: &mut Zone) {
     }
 }
 
+/// A zone's name, eight characters: the M495's yellow name is eight across, the module's width (user, 2026-12-12:
+/// "8 char = width of the module always"). The old long names (kept by a place saved before) shortened the same way.
+pub fn name8(n: &str) -> String {
+    let n = n.trim().to_uppercase();
+    let n = match n.as_str() {
+        "LIVE ROOM" => "LIVE RM".into(), "CONTROL ROOM" => "CONTROL".into(), "LOCKER ROOMS" => "LOCKERS".into(),
+        "PENALTY BOX" => "PEN BOX".into(), "POOL DECK" => "DECK".into(), "CONCOURSE" => "CONCOURS".into(),
+        _ => n.replace("DELAY TOWER ", "DELAY ").replace("SECTION ", "SECT ").replace("CONCOURSE ", "CONC "),
+    };
+    n.chars().take(8).collect()
+}
+
 /// Where each place's zones start: (name, home mark). Across is −1 … +1, into the place its own y range (clamped).
 pub fn zones0(v: Venue) -> Vec<(String, (f64, f64))> {
     let ring = |n: usize, count: usize, r: f64| {
@@ -123,26 +135,26 @@ pub fn zones0(v: Venue) -> Vec<(String, (f64, f64))> {
     };
     let named = |z: &[(&str, (f64, f64))]| z.iter().map(|(n, p)| (n.to_string(), *p)).collect::<Vec<_>>();
     match v {
-        Venue::Studio => named(&[("LIVE ROOM", (0.0, 0.6)), ("CONTROL ROOM", (0.0, -0.6))]),
-        Venue::Audience => named(&[("SET", (0.0, 0.6)), ("AUDIENCE", (0.0, -0.4)), ("CONTROL ROOM", (0.8, -0.8))]),
+        Venue::Studio => named(&[("LIVE RM", (0.0, 0.6)), ("CONTROL", (0.0, -0.6))]),
+        Venue::Audience => named(&[("SET", (0.0, 0.6)), ("AUDIENCE", (0.0, -0.4)), ("CONTROL", (0.8, -0.8))]),
         Venue::Gathering => named(&[("ROOM", (0.0, 0.0)), ("OVERFLOW", (0.8, -0.8))]),
         Venue::ConcertHall => named(&[("STAGE", (0.0, 0.7)), ("HOUSE", (0.0, -0.2)), ("BALCONY", (0.0, -0.7)), ("LOBBY", (0.9, -0.9))]),
-        Venue::OpenField => named(&[("MAINS", (0.0, 0.5)), ("DELAY TOWER 1", (-0.5, -0.3)), ("DELAY TOWER 2", (0.5, -0.3))]),
+        Venue::OpenField => named(&[("MAINS", (0.0, 0.5)), ("DELAY 1", (-0.5, -0.3)), ("DELAY 2", (0.5, -0.3))]),
         Venue::Arena => {
             let mut z = named(&[("MAINS", (0.0, 0.0))]);
             z.extend((0..4).map(|n| (format!("CORNER {}", n + 1), ring(n, 4, 0.85))));
-            z.extend(named(&[("CONCOURSE", (0.95, 0.0)), ("PRESS", (-0.95, 0.0))]));
+            z.extend(named(&[("CONCOURS", (0.95, 0.0)), ("PRESS", (-0.95, 0.0))]));
             z
         }
         Venue::Stadium => {
             // ten sections round the bowl, then the field and the rooms behind the stands: sixteen
-            let mut z: Vec<(String, (f64, f64))> = (0..10).map(|n| (format!("SECTION {}", n + 1), ring(n, 10, 0.9))).collect();
-            z.extend(named(&[("FIELD", (0.0, 0.0)), ("CONCOURSE N", (0.0, 0.98)), ("CONCOURSE S", (0.0, -0.98)), ("SUITES", (0.98, 0.0)), ("PRESS", (-0.98, 0.0)), ("LOCKER ROOMS", (0.6, -0.6))]));
+            let mut z: Vec<(String, (f64, f64))> = (0..10).map(|n| (format!("SECT {}", n + 1), ring(n, 10, 0.9))).collect();
+            z.extend(named(&[("FIELD", (0.0, 0.0)), ("CONC N", (0.0, 0.98)), ("CONC S", (0.0, -0.98)), ("SUITES", (0.98, 0.0)), ("PRESS", (-0.98, 0.0)), ("LOCKERS", (0.6, -0.6))]));
             z
         }
-        Venue::Hockey => named(&[("BOWL", (0.0, 0.0)), ("BENCHES", (0.0, 0.5)), ("PENALTY BOX", (0.0, -0.5)), ("CONCOURSE", (0.95, 0.0))]),
-        Venue::Boxing => named(&[("BOWL", (0.0, 0.0)), ("RING", (0.0, 0.2)), ("CONCOURSE", (0.95, 0.0))]),
-        Venue::Swimming => named(&[("POOL DECK", (0.0, 0.4)), ("STANDS", (0.0, -0.6))]),
+        Venue::Hockey => named(&[("BOWL", (0.0, 0.0)), ("BENCHES", (0.0, 0.5)), ("PEN BOX", (0.0, -0.5)), ("CONCOURS", (0.95, 0.0))]),
+        Venue::Boxing => named(&[("BOWL", (0.0, 0.0)), ("RING", (0.0, 0.2)), ("CONCOURS", (0.95, 0.0))]),
+        Venue::Swimming => named(&[("DECK", (0.0, 0.4)), ("STANDS", (0.0, -0.6))]),
         Venue::Tennis | Venue::PingPong => named(&[("COURT", (0.0, 0.0)), ("STANDS", (0.0, -0.7))]),
         Venue::Bobsleigh => named(&[("FINISH", (0.0, -0.8)), ("CURVE", (0.4, 0.0)), ("START", (0.0, 0.8))]),
         Venue::Sports | Venue::Places => named(&[("MAINS", (0.0, 0.3)), ("FILLS", (0.0, -0.5))]),
