@@ -17,6 +17,25 @@ impl Plugin for VenuesPlugin {
     fn name(&self) -> &'static str {
         "venues"
     }
+    /// One endpoint per place (/api/arena …), read (GET) and set (POST).
+    fn endpoints(&self) -> Vec<wbs_plugin::Endpoint> {
+        VENUES.into_iter().map(|v| wbs_plugin::Endpoint { path: format!("/api/{}", v.key()), get: true, post: true }).collect()
+    }
+    /// Each place is a device: its mix is the flow it writes.
+    fn devices(&self) -> Vec<wbs_plugin::Device> {
+        VENUES
+            .into_iter()
+            .map(|v| wbs_plugin::Device {
+                id: v.key().to_string(),
+                label: v.key().to_uppercase(),
+                kind: "place".into(),
+                on: true,
+                writes: vec![crate::out_id(v)],
+                endpoints: vec![format!("/api/{}", v.key())],
+                ..Default::default()
+            })
+            .collect()
+    }
 
     fn get(&self, path: &str, _query: &str) -> Option<RouteResult> {
         venue(path).map(|v| Ok(json_reply(&crate::status(v))))

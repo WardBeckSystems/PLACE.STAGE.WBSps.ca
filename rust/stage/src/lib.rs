@@ -182,6 +182,38 @@ pub fn status() -> Value {
     json!({"positions": positions, "masters": masters, "error": s.error, "level_range": LEVEL_RANGE, "formats": FORMATS})
 }
 
+/// The devices the stage made (GET /api/plugins): its sixteen positions, then the three M477 masters. Cheap: the stage
+/// under its lock.
+pub fn devices() -> Vec<wbs_plugin::Device> {
+    let s = lock(stage());
+    let mut v: Vec<wbs_plugin::Device> = s
+        .positions
+        .iter()
+        .enumerate()
+        .map(|(k, p)| wbs_plugin::Device {
+            id: format!("pos{}", k + 1),
+            label: format!("POSITION {}", k + 1),
+            kind: "position".into(),
+            on: p.on && !p.flow.is_empty(),
+            reads: (!p.flow.is_empty()).then(|| p.flow.clone()).into_iter().collect(),
+            endpoints: vec![format!("/api/stage#{}", k + 1)],
+            extra: json!({"x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db}),
+            ..Default::default()
+        })
+        .collect();
+    v.extend(s.masters.iter().enumerate().map(|(m, x)| wbs_plugin::Device {
+        id: format!("master{}", m + 1),
+        label: out_label(m),
+        kind: "master".into(),
+        on: x.out.is_some(),
+        writes: vec![out_id(m)],
+        endpoints: vec![format!("/api/stage#master{}", m + 1)],
+        extra: json!({"format": x.format, "channels": channels_of(&x.format), "master_db": x.master_db}),
+        ..Default::default()
+    }));
+    v
+}
+
 fn num(d: &Map<String, Value>, k: &str, r: [f64; 2]) -> Result<Option<f64>, String> {
     match d.get(k) {
         None => Ok(None),
@@ -485,6 +517,16 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn devices_sixteen_positions_three_masters() {
+        let d = devices();
+        let mut want: Vec<String> = (1..=POSITIONS).map(|n| format!("pos{n}")).collect();
+        want.extend((1..=MASTERS).map(|n| format!("master{n}")));
+        assert_eq!(d.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), want);
+        assert_eq!(d[POSITIONS].writes, ["wbs-stage-mix"]);
+        assert_eq!(d[POSITIONS + 2].writes, ["wbs-stage-mix-3"]);
+    }
 
     fn power(g: &[f64]) -> f64 {
         g.iter().map(|v| v * v).sum()

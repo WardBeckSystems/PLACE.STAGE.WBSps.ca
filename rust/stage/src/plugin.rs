@@ -7,8 +7,13 @@ use wbs_plugin::{json_reply, Plugin, RouteResult};
 struct StagePlugin;
 
 impl Plugin for StagePlugin {
+    wbs_plugin::endpoints!();
     fn name(&self) -> &'static str {
         "stage"
+    }
+
+    fn devices(&self) -> Vec<wbs_plugin::Device> {
+        crate::devices()
     }
 
     fn get(&self, path: &str, _query: &str) -> Option<RouteResult> {
