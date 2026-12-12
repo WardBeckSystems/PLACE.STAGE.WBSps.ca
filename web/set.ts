@@ -42,6 +42,8 @@ const world = (p: Pos): V3 => [p.x * SW, baseY(p), p.y * SD];
 const peak = (d: number[]) => (d.length ? Math.max(...d) : -120);
 
 export class StageSet {
+  /** the last hand was a finger */
+  private touch = false;
   /** the position picked (1 … 16) */
   picked = 1;
   /** the master whose speakers the set shows (1 … 3) */
@@ -189,7 +191,8 @@ export class StageSet {
 
   /** the position under a point, nearest first: its top (taller / shorter) or its body / mark (move) */
   private hitAt(x: number, y: number): { n: number; mode: 'move' | 'lift' } | null {
-    const near = [...this.hits].reverse(), pad = 4 * this.dpr;
+    // a finger gets a wider target than the mouse (touch audit, 2026-12-12)
+    const near = [...this.hits].reverse(), pad = (this.touch ? 14 : 4) * this.dpr;
     for (const h of near) if (Math.hypot((x - h.tx) / (h.rx + pad), (y - h.ty) / (h.ry + pad)) <= 1.25 && stage.pos(h.n).flow) return { n: h.n, mode: 'lift' };
     for (const h of near) {
       const inBody = Math.abs(x - h.bx) <= h.rx + pad && y >= h.ty && y <= h.by + h.ry;
@@ -200,6 +203,7 @@ export class StageSet {
   }
 
   private down(e: PointerEvent): void {
+    this.touch = e.pointerType === 'touch';
     const [x, y] = this.at(e), hit = this.hitAt(x, y);
     if (!hit) return;
     e.preventDefault();

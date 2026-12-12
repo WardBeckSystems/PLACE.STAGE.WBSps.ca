@@ -128,11 +128,15 @@ export class LoudspeakersView {
       if (!t) { if ((e.target as HTMLElement).closest('[data-ls-level], [data-ls-dim]')) this.held = true; return; }
       const z = this.zones[+t.dataset.lsTalk! - 1];
       if (!z) return;
+      e.preventDefault();
+      t.setPointerCapture(e.pointerId);
       this.set(z, { talk: true });
-      const up = () => { window.removeEventListener('pointerup', up); this.set(z, { talk: false }); };
-      window.addEventListener('pointerup', up);
+      // let go however the finger leaves (a cancelled touch never leaves TALK on)
+      const up = () => { t.removeEventListener('pointerup', up); t.removeEventListener('pointercancel', up); this.set(z, { talk: false }); };
+      t.addEventListener('pointerup', up);
+      t.addEventListener('pointercancel', up);
     });
-    window.addEventListener('pointerup', () => { this.held = false; });
+    for (const ev of ['pointerup', 'pointercancel'] as const) window.addEventListener(ev, () => { this.held = false; });
     this.el.addEventListener('input', (e) => {
       const dm = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-dim]');
       if (dm) {
