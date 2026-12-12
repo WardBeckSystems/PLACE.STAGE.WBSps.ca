@@ -20,8 +20,10 @@ use crate::Venue;
 
 /// The most zones a place has.
 pub const ZONES_MAX: usize = 16;
-/// DIM: this much quieter.
+/// DIM: this much quieter, until the zone's DIM LEVEL says otherwise (user, 2026-12-12: "Dim needs a dim level as well").
 pub const DIM_DB: f64 = -20.0;
+/// How far DIM LEVEL turns: a little quieter … almost off.
+pub const DIM_RANGE: [f64; 2] = [-40.0, -3.0];
 /// The programme under TALK.
 pub const TALK_DIP_DB: f64 = -15.0;
 /// The console's eight sub groups, any of them a zone's source.
@@ -43,6 +45,8 @@ pub struct Zone {
     pub level_db: f64,
     pub mute: bool,
     pub dim: bool,
+    /// how much quieter DIM makes it, dB
+    pub dim_db: f64,
     pub mono: bool,
     /// TALKBACK: its source and whether TALK is held
     pub tb_src: String,
@@ -58,7 +62,7 @@ pub struct Zone {
 
 impl Zone {
     pub fn new(name: &str, (x, y): (f64, f64)) -> Zone {
-        Zone { name: name.into(), x, y, src: SRC0.into(), label: String::new(), level_db: 0.0, mute: false, dim: false, mono: false, tb_src: String::new(), tb_label: String::new(), talk: false, g: 0.0, tg: 0.0, hold: 0, peak: Vec::new(), out: None }
+        Zone { name: name.into(), x, y, src: SRC0.into(), label: String::new(), level_db: 0.0, mute: false, dim: false, dim_db: DIM_DB, mono: false, tb_src: String::new(), tb_label: String::new(), talk: false, g: 0.0, tg: 0.0, hold: 0, peak: Vec::new(), out: None }
     }
 }
 

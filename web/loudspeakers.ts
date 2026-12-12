@@ -7,7 +7,9 @@
  * The M495 (1975|8, MODULES.MONITORING.M495-Stereo-Monitor-Module): five interlocked stereo source keys, a stereo level,
  * MUTE with its LED, a talkback input on the left channel. Here, top to foot: the zone's name (yellow, yours), its square
  * VU, the five keys MIX · MST · M1 · M2 · SUB (SUB pressed again: the next sub group, 1 … 8), MUTE · DIM · MONO, TALK
- * (held; lit too while the zone's intercom key ZONE<n> carries a voice), LEVEL.
+ * (held; lit too while the zone's intercom key ZONE<n> carries a voice), LEVEL. The keys stand at the right edge,
+ * each named to its left (user, 2026-12-12: "on the right with text on the left of the button"); the space left of
+ * MUTE · DIM · MONO · TALK holds DIM LEVEL (−40 … −3 dB). The name is eight characters, the module's width.
  *
  * TAP: PLACE.STAGE.WBSps.ca/rust/venues zones.rs, /api/<place> {zone: n, …}; the placement on the map is the place.
  */
@@ -29,12 +31,15 @@ const RACK = 10;
 
 export interface Zone {
   n: number; name: string; src: string; label: string; tb_src: string; tb_label: string; level_db: number;
-  mute: boolean; dim: boolean; mono: boolean; talk: boolean; keyed?: boolean; key_flow?: string; out_flow: string; out_dbfs: number[];
+  mute: boolean; dim: boolean; dim_db?: number; mono: boolean; talk: boolean; keyed?: boolean; key_flow?: string; out_flow: string; out_dbfs: number[];
 }
 
 const esc = (v: unknown): string => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const place = (): string => { try { return localStorage.getItem(PLACE_KEY) || 'stage'; } catch { return 'stage'; } };
 const rot = (db: number) => ((Math.max(LEVEL[0], Math.min(LEVEL[1], db)) - LEVEL[0]) / (LEVEL[1] - LEVEL[0])) * 270 - 135;
+/** DIM LEVEL (user, 2026-12-12: "Dim needs a dim level as well"): how much quieter DIM makes the zone */
+const DIM: [number, number] = [-40, -3];
+const dimRot = (db: number) => ((Math.max(DIM[0], Math.min(DIM[1], db)) - DIM[0]) / (DIM[1] - DIM[0])) * 270 - 135;
 const fmt = (db: number) => (db <= LEVEL[0] ? 'OFF' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`);
 
 /** the five source keys: what each takes */
@@ -61,13 +66,16 @@ function m495(z: Zone, online: boolean): string {
   return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${z.n}" aria-label="${esc(`M495 ${z.name}`)}">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M495</span></div>
     <div class="mf-page ls-page">
-      <span class="ls-name" data-ls-name="${z.n}" role="button" tabindex="0" title="${esc(`ZONE ${z.n}: ${z.name}. Click to name it`)}">${dotName(z.name, 10, '', 'yellow')}</span>
+      <span class="ls-name" data-ls-name="${z.n}" role="button" tabindex="0" title="${esc(`ZONE ${z.n}: ${z.name}. Click to name it`)}">${dotName(z.name, 8, '', 'yellow')}</span>
       <div class="ls-vu" data-ls-vu="${z.n}" title="${esc(`${z.out_flow}: what leaves for the loudspeakers`)}">${squareVuSvg(undefined, 'crop')}</div>
       <div class="ls-keys">${keys}</div>
       ${other}
-      <div class="ls-keys">
+      <div class="ls-keys ls-ctl">
+        <div class="ls-dim"><div class="wr-pan ls-dim-knob" style="--rot:${dimRot(z.dim_db ?? -20)}deg">${ELMA_KNOB}
+          <input type="range" class="wr-mix-pan" data-ls-dim="${z.n}" min="${DIM[0]}" max="${DIM[1]}" step="1" value="${z.dim_db ?? -20}" aria-label="${esc(`${z.name} DIM level`)}" title="${esc(`DIM LEVEL ${fmt(z.dim_db ?? -20)}: how much quieter DIM makes it (double-click: −20 dB)`)}"${online ? '' : ' disabled'}></div>
+          <span class="mf-lbl">DIM LVL</span></div>
         ${row('MUTE', wink(`data-ls-k="mute" data-ls-zone="${z.n}"`, z.mute, 'MUTE (the relay; its LED lit)', true))}
-        ${row('DIM', wink(`data-ls-k="dim" data-ls-zone="${z.n}"`, z.dim, 'DIM −20 dB'))}
+        ${row('DIM', wink(`data-ls-k="dim" data-ls-zone="${z.n}"`, z.dim, `DIM ${fmt(z.dim_db ?? -20)}`))}
         ${row('MONO', wink(`data-ls-k="mono" data-ls-zone="${z.n}"`, z.mono, 'MONO'))}
         ${row('TALK', wink(`data-ls-talk="${z.n}"`, z.talk || !!z.keyed, `TALK (held): ${tb} to these loudspeakers, the programme dipped 15 dB`, true))}
       </div>
@@ -99,7 +107,7 @@ export class LoudspeakersView {
       const nm = t.closest<HTMLElement>('[data-ls-name]');
       if (nm) {
         const z = this.zones[+nm.dataset.lsName! - 1];
-        openDotKeyboard({ title: `ZONE ${nm.dataset.lsName}`, value: z?.name ?? '', max: 16, words: this.zones.map((x) => x.name), done: (v) => this.post({ zone: +nm.dataset.lsName!, name: v }) });
+        openDotKeyboard({ title: `ZONE ${nm.dataset.lsName}`, value: z?.name ?? '', max: 8, words: this.zones.map((x) => x.name), done: (v) => this.post({ zone: +nm.dataset.lsName!, name: v }) });
         return;
       }
       const s = t.closest<HTMLElement>('[data-ls-src]');
@@ -117,7 +125,7 @@ export class LoudspeakersView {
     // TALK: held
     this.el.addEventListener('pointerdown', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-ls-talk]');
-      if (!t) { if ((e.target as HTMLElement).closest('[data-ls-level]')) this.held = true; return; }
+      if (!t) { if ((e.target as HTMLElement).closest('[data-ls-level], [data-ls-dim]')) this.held = true; return; }
       const z = this.zones[+t.dataset.lsTalk! - 1];
       if (!z) return;
       this.set(z, { talk: true });
@@ -126,6 +134,12 @@ export class LoudspeakersView {
     });
     window.addEventListener('pointerup', () => { this.held = false; });
     this.el.addEventListener('input', (e) => {
+      const dm = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-dim]');
+      if (dm) {
+        dm.closest<HTMLElement>('.wr-pan')?.style.setProperty('--rot', `${dimRot(+dm.value)}deg`);
+        this.post({ zone: +dm.dataset.lsDim!, dim_db: +dm.value });
+        return;
+      }
       const r = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-level]');
       if (!r) return;
       r.closest<HTMLElement>('.wr-pan')?.style.setProperty('--rot', `${rot(+r.value)}deg`);
@@ -141,6 +155,8 @@ export class LoudspeakersView {
     this.el.addEventListener('dblclick', (e) => {
       const r = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-level]');
       if (r) { r.value = '0'; this.post({ zone: +r.dataset.lsLevel!, level_db: 0 }); }
+      const dm = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-dim]');
+      if (dm) { dm.value = '-20'; this.post({ zone: +dm.dataset.lsDim!, dim_db: -20 }); }
     });
     this.render();
     return this;
@@ -174,7 +190,7 @@ export class LoudspeakersView {
     try {
       if (localStorage.getItem(COMS_ZONES) !== zones) { localStorage.setItem(COMS_ZONES, zones); window.dispatchEvent(new Event('xtm-coms-zones')); }
     } catch { /* none */ }
-    const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.mono, z.talk, z.keyed, z.level_db])]);
+    const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.dim_db, z.mono, z.talk, z.keyed, z.level_db])]);
     if (shape !== this.shape && !this.held) { this.shape = shape; this.render(); }
   }
 

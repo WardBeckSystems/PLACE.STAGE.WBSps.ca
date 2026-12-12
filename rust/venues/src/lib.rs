@@ -43,9 +43,9 @@
 //! POST the same    {n: 1…16, flow?, x?, y?, z?: −1…1, level_db?, on?}   or   {master: 1, format?, master_db?}
 //!      /api/sports | /api/places also {pick: {key, name, half: [w, d] m, near m, room: [a, b] | null, hall, late,
 //!                  home: [[x, y]] ×16}}; their GET says {pick: {key, name}}
-//!      {zone: 1…16, src?, tb_src?, level_db?, mute?, dim?, mono?, talk?, x?, y?, name?, home?: true}
+//!      {zone: 1…16, src?, tb_src?, level_db?, mute?, dim?, dim_db? (−40 … −3), mono?, talk?, x?, y?, name?, home?: true}
 //!      {zone_add: name?}   {zone_remove: 1…16}            the PA's zones (zones.rs), each an M495 on the XTM
-//!      GET adds zones: [{n, name, x, y, home: [x, y], src, label, tb_src, tb_label, level_db, mute, dim, mono, talk,
+//!      GET adds zones: [{n, name, x, y, home: [x, y], src, label, tb_src, tb_label, level_db, mute, dim, dim_db, mono, talk,
 //!                  keyed, key_flow, channels, out_flow, out_dbfs}], zones_max, subs: [flow] ×8
 //!      a zone's talkback ("" tb_src) is its key on the intercom, COMS ZONE<n> (wbs-coms-zone<n>): heard, the
 //!      programme dipped, while TALK is held or the key carries a voice (−50 dBFS, held 0.5 s)
@@ -317,7 +317,7 @@ pub fn status(v: Venue) -> Value {
     let zs: Vec<Value> = s.zones.iter().enumerate().map(|(k, z)| json!({
         "n": k + 1, "name": z.name, "x": z.x, "y": z.y, "home": homes.get(k).map(|h| json!([h.1 .0, h.1 .1])),
         "src": z.src, "label": z.label, "tb_src": z.tb_src, "tb_label": z.tb_label, "level_db": z.level_db,
-        "mute": z.mute, "dim": z.dim, "mono": z.mono, "talk": z.talk, "keyed": z.hold > 0, "key_flow": zones::key_flow(k),
+        "mute": z.mute, "dim": z.dim, "dim_db": z.dim_db, "mono": z.mono, "talk": z.talk, "keyed": z.hold > 0, "key_flow": zones::key_flow(k),
         "channels": z.out.as_ref().map(|f| f.channel_count).unwrap_or(0), "out_flow": zones::out_id(v, k), "out_dbfs": db(&z.peak),
     })).collect();
     json!({
@@ -429,6 +429,9 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
     }
     if let Some(l) = num(d, "level_db", LEVEL_RANGE)? {
         z.level_db = l;
+    }
+    if let Some(l) = num(d, "dim_db", zones::DIM_RANGE)? {
+        z.dim_db = l;
     }
     for (k, b) in [("mute", &mut z.mute), ("dim", &mut z.dim), ("mono", &mut z.mono), ("talk", &mut z.talk)] {
         if let Some(o) = d.get(k) {
@@ -842,7 +845,7 @@ fn worker(v: Venue) {
                 // heard while TALK is held, or while its intercom key (or the talkback picked) carries a voice
                 if tb.iter().any(|x| x.abs() > zones::KEYED) { z.hold = zones::KEY_HOLD } else { z.hold = z.hold.saturating_sub(n) }
                 let heard = (z.talk || z.hold > 0) && !tb.is_empty();
-                let db = z.level_db + if z.dim { zones::DIM_DB } else { 0.0 } + if heard { zones::TALK_DIP_DB } else { 0.0 };
+                let db = z.level_db + if z.dim { z.dim_db } else { 0.0 } + if heard { zones::TALK_DIP_DB } else { 0.0 };
                 let t = if z.mute { 0.0 } else { level_gain(db.max(LEVEL_RANGE[0] + 0.1)) * if z.level_db <= LEVEL_RANGE[0] { 0.0 } else { 1.0 } };
                 let tt = if heard && !z.mute { 1.0 } else { 0.0 };
                 let (mut g, mut tg) = (z.g, z.tg);
@@ -882,7 +885,7 @@ fn save() {
             "master": {"format": s.master.format, "master_db": s.master.master_db},
             "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>(),
             "zones": s.zones.iter().map(|z| json!({"name": z.name, "x": z.x, "y": z.y, "src": z.src, "tb_src": z.tb_src, "level_db": z.level_db,
-                "mute": z.mute, "dim": z.dim, "mono": z.mono})).collect::<Vec<_>>(),
+                "mute": z.mute, "dim": z.dim, "dim_db": z.dim_db, "mono": z.mono})).collect::<Vec<_>>(),
         });
         if let Some(p) = picked(v) {
             o["pick"] = json!({"key": p.key, "name": p.name, "half": [p.sport.half.0, p.sport.half.1], "near": p.sport.near,
@@ -931,6 +934,7 @@ fn restore() {
                 z.level_db = f(q, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
                 let b = |k: &str| q.get(k).and_then(Value::as_bool).unwrap_or(false);
                 (z.mute, z.dim, z.mono) = (b("mute"), b("dim"), b("mono"));
+                z.dim_db = f(q, "dim_db", zones::DIM_DB).clamp(zones::DIM_RANGE[0], zones::DIM_RANGE[1]);
                 z
             }).collect();
         }
