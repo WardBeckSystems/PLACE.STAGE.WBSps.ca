@@ -27,6 +27,10 @@
 /* MUTE · DIM · MONO · TALK: the name right of its key (user, 2026-12-12: "text on the right side of the button") */
 .ls-keys.ls-ctl > .mf-silk { text-align: left; }
 .ls-ctl > .ls-dim { grid-column: 3; grid-row: 1 / span 4; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+/* AMB (the zone's M417, XTM#121) under DIM LVL: its key over its name, which opens the list */
+.ls-dim > .ls-amb { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 4px; }
+.ls-amb > .ls-amb-pick { margin-top: 7px; }
+.ls-amb-pick { cursor: pointer; }
 .ls-ctl > .mf-silk { grid-column: 2; }
 .ls-dim-knob, .ls-dim-knob .wr-elma { width: 30px; height: 30px; }
 .ls-dim .mf-lbl { font-size: 0.5rem; white-space: nowrap; }

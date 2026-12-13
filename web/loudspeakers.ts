@@ -14,6 +14,10 @@
  * - The five keys MIX · MST · M1 · M2 · SUB. Press SUB again for the next sub group (1 … 8).
  * - MUTE · DIM · MONO, and TALK (held; it is also lit while the intercom key ZONE<n> of the zone carries a voice).
  * - DIM LEVEL (−40 … −3 dB), at the right of MUTE · DIM · MONO · TALK; their names are between the keys and the knob.
+ * - AMB under DIM LVL: the zone's M417 Ambient Compensator (Ambient-Compensator.WBSps.ca; DSP Modules Audit 2026-12-13,
+ *   2026|59, XTM#121: "each venue PA zone"). A sensing microphone in the zone raises its programme as the crowd rises.
+ *   The key: in / out (green, lit while it compensates); its name opens the red list: CONT or GATED, then the sensing
+ *   microphone. With no microphone the key opens the list.
  * - LEVEL.
  *
  * The LIMITER of the M466 is at the left of the five source keys (user, 2026-12-12: "these need a limiter built in...
@@ -37,6 +41,8 @@ import { elmaKnobSvg } from '../../src/modules/insert-rack';
 import { wink } from '../../src/modules/wink';
 import { onPlacement } from '../../src/modules/venue/current';
 import { tapBase } from '../../src/core/tap-base';
+import { racks } from '../../src/audio/engine/racks';
+import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../../src/views/xtm/lib/dot-select';
 
 /** The Tap's address. */
 const DAEMON = tapBase();
@@ -55,6 +61,8 @@ export interface Zone {
   mute: boolean; dim: boolean; dim_db?: number; mono: boolean; talk: boolean; keyed?: boolean; key_flow?: string; out_flow: string; out_dbfs: number[];
   /** The LIMITER (the M466's): LIM, LIMIT THLD (panel dB, 0 = −20 dBFS), RLS (s), its gain reduction and lamps. */
   lim?: boolean; lim_thld_db?: number; lim_rls_s?: number; lim_gr_db?: number; lim_led?: boolean; led6?: boolean; led12?: boolean;
+  /** AMB, the M417: in, its sensing microphone (flow) and label, its settings (mode 0 CONT / 1 GATED …), its gain now. */
+  amb?: boolean; amb_src?: string; amb_label?: string; amb_settings?: { mode?: number }; amb_gain_db?: number; amb_noise_db?: number;
 }
 
 /** Escapes text for HTML. Why: names and labels go into innerHTML. */
@@ -138,7 +146,7 @@ function m495(z: Zone, online: boolean): string {
       <div class="ls-keys ls-ctl">
         <div class="ls-dim"><div class="wr-pan ls-dim-knob" style="--rot:${dimRot(z.dim_db ?? -20)}deg">${ELMA_KNOB}
           <input type="range" class="wr-mix-pan" data-ls-dim="${z.n}" min="${DIM[0]}" max="${DIM[1]}" step="1" value="${z.dim_db ?? -20}" aria-label="${esc(`${z.name} DIM level`)}" title="${esc(`DIM LEVEL ${fmt(z.dim_db ?? -20)}: how much quieter DIM makes it (double-click: −20 dB)`)}"${online ? '' : ' disabled'}></div>
-          <span class="mf-lbl">DIM LVL</span></div>
+          <span class="mf-lbl">DIM LVL</span>${ambKey(z, online)}</div>
         ${rowR('MUTE', wink(`data-ls-k="mute" data-ls-zone="${z.n}"`, z.mute, 'MUTE (the relay; its LED lit)', true))}
         ${rowR('DIM', wink(`data-ls-k="dim" data-ls-zone="${z.n}"`, z.dim, `DIM ${fmt(z.dim_db ?? -20)}`))}
         ${rowR('MONO', wink(`data-ls-k="mono" data-ls-zone="${z.n}"`, z.mono, 'MONO'))}
@@ -150,6 +158,21 @@ function m495(z: Zone, online: boolean): string {
     </div>
     <div class="wbs-mod-does">${esc(`ZONE ${z.n}`)}</div>
   </section>`;
+}
+
+/**
+ * Gives the AMB key of zone `z` (lit green while the M417 compensates) over its name, which opens the list.
+ *
+ * Why: the M417 of each zone (XTM#121) sits under DIM LVL, in the column's free height (no row added: the module keeps
+ * its height); its mode and sensing microphone are picked from one red list.
+ */
+function ambKey(z: Zone, online: boolean): string {
+  const gated = z.amb_settings?.mode === 1;
+  const mic = z.amb_src ? (z.amb_label || z.amb_src) : 'no sensing microphone';
+  const gain = z.amb && z.amb_src ? `, +${(z.amb_gain_db ?? 0).toFixed(1)} dB now` : '';
+  const title = `AMB (M417 Ambient Compensator): ${gated ? 'GATED' : 'CONT'}, ${mic}${gain}. The name: CONT / GATED and the microphone`;
+  const key = wink(`data-ls-amb="${z.n}"`, !!z.amb && !!z.amb_src, title, 'green');
+  return `<span class="ls-amb">${online ? key.replace(' disabled', '') : key}<span class="mf-lbl ls-amb-pick" data-ls-amb-pick="${z.n}" role="button" tabindex="0" title="${esc(title)}">${gated ? 'AMB G' : 'AMB'}</span></span>`;
 }
 
 /**
@@ -179,6 +202,15 @@ export class LoudspeakersView {
       if (nm) {
         const z = this.zones[+nm.dataset.lsName! - 1];
         openDotKeyboard({ title: `ZONE ${nm.dataset.lsName}`, value: z?.name ?? '', max: 8, words: this.zones.map((x) => x.name), done: (v) => this.post({ zone: +nm.dataset.lsName!, name: v }) });
+        return;
+      }
+      const ap = t.closest<HTMLElement>('[data-ls-amb-pick]');
+      const ak = t.closest<HTMLElement>('[data-ls-amb]');
+      if (ap || ak) {
+        const z = this.zones[+(ap?.dataset.lsAmbPick ?? ak!.dataset.lsAmb!) - 1];
+        if (!z || !this.online) return;
+        if (ak && z.amb_src) { this.set(z, { amb: !z.amb }); return; }
+        this.ambMenu(ap ?? ak!, z);
         return;
       }
       const s = t.closest<HTMLElement>('[data-ls-src]');
@@ -254,6 +286,27 @@ export class LoudspeakersView {
     return this;
   }
 
+  /**
+   * Opens the AMB list of zone `z` under `at`: CONT, GATED, then the sensing microphones (every flow but the zones').
+   *
+   * Why: one red list for the two things the M495 has no room for (XTM#121).
+   */
+  private ambMenu(at: HTMLElement, z: Zone): void {
+    if (dotMenuOpenFrom(at)) { closeDotMenu(); return; }
+    const gated = z.amb_settings?.mode === 1;
+    const choices: DotChoice[] = [
+      { value: 'mode:0', label: `${gated ? '' : '> '}CONT`, group: 'AMB MODE', title: 'follows the crowd all the time (the loudspeaker heard in the microphone taken out)' },
+      { value: 'mode:1', label: `${gated ? '> ' : ''}GATED`, group: 'AMB MODE', title: 'samples the crowd only in the programme\'s pauses' },
+      { value: 'src:', label: 'NO MICROPHONE', group: 'SENSING MICROPHONE' },
+      ...racks.flows.filter((f) => !/-zone-\d+$/.test(f.id)).map((f) => ({ value: `src:${f.id}`, label: `${f.label || f.id}${f.channels ? ` (${f.channels})` : ''}`, group: 'SENSING MICROPHONE', title: f.id })),
+    ];
+    openDotMenu(at, choices, `src:${z.amb_src ?? ''}`, (v) => {
+      if (v.startsWith('mode:')) this.set(z, { amb_settings: { ...(z.amb_settings ?? {}), mode: +v.slice(5) } });
+      // a microphone picked switches AMB in; none switches it out
+      else this.set(z, { amb_src: v.slice(4), amb: !!v.slice(4) });
+    }, undefined, `ZONE ${z.n} AMB`);
+  }
+
   /** Changes a zone: it shows the change at once and sends it. */
   private set(z: Zone, body: Partial<Zone>): void {
     Object.assign(z, body);
@@ -289,7 +342,7 @@ export class LoudspeakersView {
     try {
       if (localStorage.getItem(COMS_ZONES) !== zones) { localStorage.setItem(COMS_ZONES, zones); window.dispatchEvent(new Event('xtm-coms-zones')); }
     } catch { /* none */ }
-    const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.dim_db, z.mono, z.talk, z.keyed, z.level_db, z.lim, z.lim_thld_db, z.lim_rls_s])]);
+    const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.dim_db, z.mono, z.talk, z.keyed, z.level_db, z.lim, z.lim_thld_db, z.lim_rls_s, z.amb, z.amb_src, z.amb_label, z.amb_settings?.mode])]);
     if (shape !== this.shape && !this.held) { this.shape = shape; this.render(); }
   }
 
