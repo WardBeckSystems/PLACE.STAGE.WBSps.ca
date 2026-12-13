@@ -22,7 +22,7 @@
  * - Click a column to pick it.
  */
 
-import { demoOn, demoDb, demoOutDb, vuOf, drawColumn } from '../../src/modules/venue/meter-column';
+import { demoOn, demoDb, demoOutDb, vuOf, drawColumn, litMask } from '../../src/modules/venue/meter-column';
 import { glowBox, textPic } from '../../src/modules/venue/glow-pics';
 import { stage, posName, tall, dbOf, fmtDb, type Pos, type Format } from './stage';
 
@@ -82,6 +82,11 @@ export class StageSet {
    * in each frame; each frame copies them and draws the speakers and the positions over them (as the venue set, XTM#97).
    */
   private floor: { key: string; cv: HTMLCanvasElement } | null = null;
+  /**
+   * What the last drawn frame showed (everything that changes a pixel). Why: #115: a frame that would draw the same
+   * picture again is skipped; the canvas keeps the last one.
+   */
+  private shown = '';
 
   /** Connects the pointer and wheel events of the canvas. `onPick` is called when the pick changes. */
   constructor(private cv: HTMLCanvasElement, private onPick: (n: number) => void) {
@@ -171,7 +176,8 @@ export class StageSet {
     const cv = this.cv, dpr = (this.dpr = window.devicePixelRatio || 1);
     const W = Math.round(this.size[0] * dpr), H = Math.round(this.size[1] * dpr);
     if (!W || !H) return;
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const resized = cv.width !== W || cv.height !== H;
+    if (resized) { cv.width = W; cv.height = H; }
     const g = this.g;
     const sig = `${document.body.className}|${document.documentElement.className}`;
     if (this.colours?.sig !== sig) this.colours = { sig, c: this.readColours() };
@@ -187,7 +193,9 @@ export class StageSet {
       this.drawFloor(fc.getContext('2d')!, W, H, dpr, c);
       this.floor = { key, cv: fc };
     }
-    g.save(); g.globalCompositeOperation = 'copy'; g.drawImage(this.floor.cv, 0, 0); g.restore();
+    // Each part of the frame: what it shows (`said`) and how it is drawn (`ops`). Nothing is drawn before the end.
+    const said: (string | number | boolean)[] = [key, this.master];
+    const ops: (() => void)[] = [];
 
     // The speakers of the format. Their channel of the mix lights them.
     const font = (px: number, wgt = 800) => `${wgt} ${Math.max(9 * dpr, px).toFixed(0)}px 'Helvetica Neue', Helvetica, Arial, sans-serif`;
@@ -196,10 +204,14 @@ export class StageSet {
       const Z = sy * SD, X = sx * SW, Y = sy > 0.5 ? DROP_H * 0.72 : 1.3;
       const m = this.ppm(Z), [px, py] = this.P([X, Y, Z]), bw = 0.7 * m, bh = 1.0 * m;
       const lvl = demoOn() ? demoOutDb(ch) : stage.online ? mm.out_dbfs[ch] ?? -120 : -120, glow = Math.max(0, Math.min(1, (lvl + 50) / 50));
-      // Its glow is a picture (XTM src/modules/venue/glow-pics.ts, #115), not a shadowBlur in each frame.
-      glowBox(g, px - bw / 2, py - bh / 2, bw, bh, glow * 18 * dpr, c.live, c.spk, glow > 0 ? c.live : c.off, 1.5 * dpr);
-      g.beginPath(); g.arc(px, py + bh * 0.12, bw * 0.3, 0, Math.PI * 2); g.stroke();
-      textPic(g, name, px, py - bh / 2 - 2 * dpr, font(bw * 0.42), c.ink, 'bottom');
+      // The glow shows only as its whole-pixel blur (glowBox), so a frame with the same blur is the same picture.
+      said.push(name, px, py, bw, bh, Math.round(glow * 18 * dpr), glow > 0);
+      ops.push(() => {
+        // Its glow is a picture (XTM src/modules/venue/glow-pics.ts, #115), not a shadowBlur in each frame.
+        glowBox(g, px - bw / 2, py - bh / 2, bw, bh, glow * 18 * dpr, c.live, c.spk, glow > 0 ? c.live : c.off, 1.5 * dpr);
+        g.beginPath(); g.arc(px, py + bh * 0.12, bw * 0.3, 0, Math.PI * 2); g.stroke();
+        textPic(g, name, px, py - bh / 2 - 2 * dpr, font(bw * 0.42), c.ink, 'bottom');
+      });
     }
 
     // The positions, from far to near, so that the near ones stand in front.
@@ -214,25 +226,39 @@ export class StageSet {
       const demo = demoOn(), has = !!p.flow || demo, sig = demo ? demoDb(p.n) : peak(p.dbfs);
       const live = (demo || (stage.online && !!p.flow)) && p.on && sig > LIVE_DB && p.level_db > -60;
       const body = !has ? '' : !p.on ? c.off : live ? c.live : c.legend;
-      // The mark on the floor: its shadow and its ring.
-      g.beginPath(); g.ellipse(fx, fy, rx * 1.35, ry * 1.35, 0, 0, Math.PI * 2);
-      g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
-      g.lineWidth = (p.n === this.picked ? 2.5 : 1.2) * dpr; g.strokeStyle = p.n === this.picked ? c.pick : body || c.off; g.stroke();
-      // Pulled up or down: a dashed plumb line from the mark to the column.
-      if (Math.abs(by - fy) > 1) { g.save(); g.setLineDash([3 * dpr, 3 * dpr]); g.lineWidth = 1 * dpr; g.beginPath(); g.moveTo(fx, fy); g.lineTo(bx, by); g.stroke(); g.restore(); }
-      // The column is a floating AMS-81, as tall as its level, lit by what it plays.
-      if (has && hgt > 0) {
-        const { vu, pk } = vuOf(`stage.${p.n}`, (demo || stage.online) && p.on ? sig : -120);
-        drawColumn({ g, dpr, bx, by, tx, ty, rx, ry, vu, pk, off: c.off, cap: p.n === this.picked ? c.pick : body });
-      }
-      // Its name over its top (yellow: the user's label). The number on the mark while it has no source.
-      textPic(g, has ? posName(p) : String(p.n), tx, (has && hgt > 0 ? ty - ry : by - ry) - 3 * dpr, font(rx * 0.85), p.n === this.picked ? c.pick : has ? c.ink : c.off, 'bottom');
+      const picked = p.n === this.picked, column = has && hgt > 0;
+      // The ballistics move in each frame, drawn or not; the column shows only its lit rings.
+      const { vu, pk } = column ? vuOf(`stage.${p.n}`, (demo || stage.online) && p.on ? sig : -120) : { vu: -60, pk: -60 };
+      const label = has ? posName(p) : String(p.n);
+      said.push(p.n, fx, fy, bx, by, tx, ty, rx, ry, picked, body, column, column ? litMask(vu, pk) : 0, label);
+      ops.push(() => {
+        // The mark on the floor: its shadow and its ring.
+        g.beginPath(); g.ellipse(fx, fy, rx * 1.35, ry * 1.35, 0, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
+        g.lineWidth = (picked ? 2.5 : 1.2) * dpr; g.strokeStyle = picked ? c.pick : body || c.off; g.stroke();
+        // Pulled up or down: a dashed plumb line from the mark to the column.
+        if (Math.abs(by - fy) > 1) { g.save(); g.setLineDash([3 * dpr, 3 * dpr]); g.lineWidth = 1 * dpr; g.beginPath(); g.moveTo(fx, fy); g.lineTo(bx, by); g.stroke(); g.restore(); }
+        // The column is a floating AMS-81, as tall as its level, lit by what it plays.
+        if (column) drawColumn({ g, dpr, bx, by, tx, ty, rx, ry, vu, pk, off: c.off, cap: picked ? c.pick : body });
+        // Its name over its top (yellow: the user's label). The number on the mark while it has no source.
+        textPic(g, label, tx, (column ? ty - ry : by - ry) - 3 * dpr, font(rx * 0.85), picked ? c.pick : has ? c.ink : c.off, 'bottom');
+      });
     }
     if (this.drag?.mode === 'lift' || this.drag?.mode === 'pull') {
       const h = this.hits.find((x) => x.n === this.drag!.n), p = stage.pos(this.drag.n), z = p.z ?? 0;
       const t = this.drag.mode === 'lift' ? fmtDb(p.level_db) : `PICK ${z > 0 ? '+' : ''}${Math.round(z * 100)}`;
-      if (h) { g.fillStyle = c.pick; g.font = font(h.rx * 0.8); g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(t, h.bx, h.by + h.ry + 3 * dpr); }
+      if (h) {
+        said.push(t, h.bx, h.by, h.rx);
+        ops.push(() => { g.fillStyle = c.pick; g.font = font(h.rx * 0.8); g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(t, h.bx, h.by + h.ry + 3 * dpr); });
+      }
     }
+
+    // The same picture as the last frame: nothing is drawn (#115). A resize clears the canvas, and its key is in `said`.
+    const now = said.join('|');
+    if (now === this.shown && !resized) return;
+    this.shown = now;
+    g.save(); g.globalCompositeOperation = 'copy'; g.drawImage(this.floor.cv, 0, 0); g.restore();
+    for (const op of ops) op();
   }
 
   // ── Events ─────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -184,11 +184,10 @@ export class StageView {
       const lit = demoOn() ? p.on && demoDb(p.n) > -50 : stage.online && !!p.flow && Math.max(-120, ...p.dbfs) > -50;
       this.el.querySelector('[data-st="POS"] [data-ir-lamp="sig"]')?.classList.toggle('lit', lit);
       // The LEVEL knob follows the column that the user drags on the set.
-      const knob = this.el.querySelector<HTMLElement>('[data-st="POS"] .ir-knob[data-ir-key="lv"]');
-      if (knob && !this.dragging) knob.querySelectorAll('.ir-rot').forEach((g) => g.setAttribute('transform', `rotate(${(-150 + 300 * toT(levelKnob(), p.level_db)).toFixed(1)})`));
-      if (!this.dragging) for (const k of ['pan', 'push', 'pull']) {
-        const o = this.knobOf('POS', k)!;
-        this.el.querySelectorAll(`[data-st="POS"] .ir-knob[data-ir-key="${k}"] .ir-rot`).forEach((g) => g.setAttribute('transform', `rotate(${(-150 + 300 * toT(o.k, o.now)).toFixed(1)})`));
+      // Each knob is written only when its turn changes (#115: the DEMO made every frame fresh, and each write restyled the module).
+      if (!this.dragging) for (const k of ['lv', 'pan', 'push', 'pull']) {
+        const o = this.knobOf('POS', k)!, t = `rotate(${(-150 + 300 * toT(o.k, o.now)).toFixed(1)})`;
+        this.el.querySelectorAll(`[data-st="POS"] .ir-knob[data-ir-key="${k}"] .ir-rot`).forEach((g) => { if (g.getAttribute('transform') !== t) g.setAttribute('transform', t); });
       }
     }
     for (let m = 1; m <= MASTERS; m++) {
