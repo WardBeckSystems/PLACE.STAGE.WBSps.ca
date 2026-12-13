@@ -23,6 +23,7 @@
  */
 
 import { demoOn, demoDb, demoOutDb, vuOf, drawColumn } from '../../src/modules/venue/meter-column';
+import { glowBox, textPic } from '../../src/modules/venue/glow-pics';
 import { stage, posName, tall, dbOf, fmtDb, type Pos, type Format } from './stage';
 
 // The set, in metres: half its width, its depth, the riser (upstage of RISER_Y, RISER_H high), the tallest column,
@@ -39,6 +40,8 @@ const LIVE_DB = -50;
 
 /** A point in the set, in metres: [X across, Y up, Z depth]. */
 type V3 = [number, number, number];
+/** The theme colours of the set. */
+interface StageColours { screen: string; floor: string; board: string; edge: string; drop: string; ink: string; legend: string; live: string; pick: string; off: string; spk: string }
 /** Where a column is on the screen: the base, the top, the radius and the pixels for each metre. */
 interface Hit { n: number; bx: number; by: number; tx: number; ty: number; rx: number; ry: number; ppm: number }
 
@@ -67,10 +70,23 @@ export class StageSet {
   private k = 1; private ox = 0; private oy = 0; private dpr = 1;
   private hits: Hit[] = [];
   private drag: { n: number; mode: 'move' | 'lift' | 'pull'; x0: number; y0: number; t0: number; moved: boolean; sent: number } | null = null;
+  /**
+   * The size of the canvas from its last ResizeObserver call, and its colours as last read (for each theme). Why: GPU
+   * audit 3.8 (XTM.WBSps.ca#115): a clientWidth and a getComputedStyle in each frame made the browser restyle in each
+   * frame (as the venue set, XTM#70).
+   */
+  private size: [number, number] = [0, 0];
+  private colours: { sig: string; c: StageColours } | null = null;
+  /**
+   * The backdrop, the floor and the riser as last drawn, and their key (size, dpr, theme). Why: #115: they are the same
+   * in each frame; each frame copies them and draws the speakers and the positions over them (as the venue set, XTM#97).
+   */
+  private floor: { key: string; cv: HTMLCanvasElement } | null = null;
 
   /** Connects the pointer and wheel events of the canvas. `onPick` is called when the pick changes. */
   constructor(private cv: HTMLCanvasElement, private onPick: (n: number) => void) {
     this.g = cv.getContext('2d')!;
+    new ResizeObserver(([e]) => { this.size = [e!.contentRect.width, e!.contentRect.height]; }).observe(cv);
     cv.addEventListener('pointerdown', (e) => this.down(e));
     cv.addEventListener('pointermove', (e) => this.move(e));
     cv.addEventListener('pointerup', (e) => this.up(e));
@@ -107,25 +123,22 @@ export class StageSet {
     return [Math.max(-1, Math.min(1, X / SW)), Math.max(0, Math.min(1, Z / SD))];
   }
 
-  // ── Drawing ────────────────────────────────────────────────────────────────────────────────────────────────────
-  /** Draws the set: the backdrop, the floor, the riser, the speakers and the positions. Why: index.ts calls it on each frame. */
-  draw(): void {
-    const cv = this.cv, dpr = (this.dpr = window.devicePixelRatio || 1);
-    const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
-    if (!W || !H) return;
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-    const g = this.g, cs = getComputedStyle(cv);
+  /** Reads the theme colours from the CSS of the canvas. Why: draw reads them again only when the theme changes. */
+  private readColours(): StageColours {
+    const cs = getComputedStyle(this.cv);
     const col = (n: string, d: string) => cs.getPropertyValue(n).trim() || d;
-    const c = {
+    return {
       screen: col('--stage-screen', '#050608'), floor: col('--stage-floor', '#3b2a1d'), board: col('--stage-board', 'rgba(0,0,0,0.35)'),
       edge: col('--stage-edge', '#1b130c'), drop: col('--stage-drop', '#20120f'), ink: col('--stage-ink', 'rgba(236,230,214,0.9)'),
       legend: col('--wbs-legend', '#ea580c'), live: col('--stage-live', '#22c55e'), pick: col('--stage-pick', '#facc15'),
       off: col('--stage-off', '#6b7280'), spk: col('--stage-speaker', '#16181b'),
     };
-    g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /** Draws the backdrop, the floor and the riser on g. Why: draw keeps them in a canvas and copies it (#115). */
+  private drawFloor(g: CanvasRenderingContext2D, W: number, H: number, dpr: number, c: StageColours): void {
     g.fillStyle = c.screen; g.fillRect(0, 0, W, H);
-    this.fit(W, H);
-    const s = stage.s, poly = (pts: V3[], fill: string, stroke?: string) => {
+    const poly = (pts: V3[], fill: string, stroke?: string) => {
       g.beginPath(); pts.forEach((p, i) => { const [x, y] = this.P(p); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.closePath();
       g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = dpr; g.stroke(); }
     };
@@ -150,6 +163,31 @@ export class StageSet {
     g.beginPath();
     { const a = this.P([0, 0, 0]), b = this.P([0, 0, rz]), d = this.P([0, RISER_H, rz]), e = this.P([0, RISER_H, SD]); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.moveTo(d[0], d[1]); g.lineTo(e[0], e[1]); }
     g.stroke(); g.setLineDash([]);
+  }
+
+  // ── Drawing ────────────────────────────────────────────────────────────────────────────────────────────────────
+  /** Draws the set: the backdrop, the floor, the riser, the speakers and the positions. Why: index.ts calls it on each frame. */
+  draw(): void {
+    const cv = this.cv, dpr = (this.dpr = window.devicePixelRatio || 1);
+    const W = Math.round(this.size[0] * dpr), H = Math.round(this.size[1] * dpr);
+    if (!W || !H) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const g = this.g;
+    const sig = `${document.body.className}|${document.documentElement.className}`;
+    if (this.colours?.sig !== sig) this.colours = { sig, c: this.readColours() };
+    const c = this.colours.c;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    this.fit(W, H);
+    const s = stage.s;
+    // The backdrop, the floor and the riser: drawn again only when the size, the dpr or the theme changes.
+    const key = `${W}|${H}|${dpr}|${sig}`;
+    if (this.floor?.key !== key) {
+      const fc = this.floor?.cv ?? document.createElement('canvas');
+      fc.width = W; fc.height = H; // Also clears it.
+      this.drawFloor(fc.getContext('2d')!, W, H, dpr, c);
+      this.floor = { key, cv: fc };
+    }
+    g.save(); g.globalCompositeOperation = 'copy'; g.drawImage(this.floor.cv, 0, 0); g.restore();
 
     // The speakers of the format. Their channel of the mix lights them.
     const font = (px: number, wgt = 800) => `${wgt} ${Math.max(9 * dpr, px).toFixed(0)}px 'Helvetica Neue', Helvetica, Arial, sans-serif`;
@@ -158,13 +196,10 @@ export class StageSet {
       const Z = sy * SD, X = sx * SW, Y = sy > 0.5 ? DROP_H * 0.72 : 1.3;
       const m = this.ppm(Z), [px, py] = this.P([X, Y, Z]), bw = 0.7 * m, bh = 1.0 * m;
       const lvl = demoOn() ? demoOutDb(ch) : stage.online ? mm.out_dbfs[ch] ?? -120 : -120, glow = Math.max(0, Math.min(1, (lvl + 50) / 50));
-      g.fillStyle = c.spk; g.strokeStyle = glow > 0 ? c.live : c.off; g.lineWidth = 1.5 * dpr;
-      g.shadowColor = c.live; g.shadowBlur = glow * 18 * dpr;
-      g.fillRect(px - bw / 2, py - bh / 2, bw, bh); g.strokeRect(px - bw / 2, py - bh / 2, bw, bh);
-      g.shadowBlur = 0;
+      // Its glow is a picture (XTM src/modules/venue/glow-pics.ts, #115), not a shadowBlur in each frame.
+      glowBox(g, px - bw / 2, py - bh / 2, bw, bh, glow * 18 * dpr, c.live, c.spk, glow > 0 ? c.live : c.off, 1.5 * dpr);
       g.beginPath(); g.arc(px, py + bh * 0.12, bw * 0.3, 0, Math.PI * 2); g.stroke();
-      g.fillStyle = c.ink; g.font = font(bw * 0.42); g.textAlign = 'center'; g.textBaseline = 'bottom';
-      g.fillText(name, px, py - bh / 2 - 2 * dpr);
+      textPic(g, name, px, py - bh / 2 - 2 * dpr, font(bw * 0.42), c.ink, 'bottom');
     }
 
     // The positions, from far to near, so that the near ones stand in front.
@@ -191,15 +226,12 @@ export class StageSet {
         drawColumn({ g, dpr, bx, by, tx, ty, rx, ry, vu, pk, off: c.off, cap: p.n === this.picked ? c.pick : body });
       }
       // Its name over its top (yellow: the user's label). The number on the mark while it has no source.
-      g.textAlign = 'center'; g.textBaseline = 'bottom';
-      g.font = font(rx * 0.85);
-      g.fillStyle = p.n === this.picked ? c.pick : has ? c.ink : c.off;
-      g.fillText(has ? posName(p) : String(p.n), tx, (has && hgt > 0 ? ty - ry : by - ry) - 3 * dpr);
+      textPic(g, has ? posName(p) : String(p.n), tx, (has && hgt > 0 ? ty - ry : by - ry) - 3 * dpr, font(rx * 0.85), p.n === this.picked ? c.pick : has ? c.ink : c.off, 'bottom');
     }
     if (this.drag?.mode === 'lift' || this.drag?.mode === 'pull') {
       const h = this.hits.find((x) => x.n === this.drag!.n), p = stage.pos(this.drag.n), z = p.z ?? 0;
       const t = this.drag.mode === 'lift' ? fmtDb(p.level_db) : `PICK ${z > 0 ? '+' : ''}${Math.round(z * 100)}`;
-      if (h) { g.fillStyle = c.pick; g.font = font(h.rx * 0.8); g.textBaseline = 'top'; g.fillText(t, h.bx, h.by + h.ry + 3 * dpr); }
+      if (h) { g.fillStyle = c.pick; g.font = font(h.rx * 0.8); g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(t, h.bx, h.by + h.ry + 3 * dpr); }
     }
   }
 
