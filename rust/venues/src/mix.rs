@@ -200,6 +200,8 @@ fn delayed(p: &mut Position, blk: &[f64], target: f64, glide: f64, len: usize) -
 ///
 /// Why: each place is one thread, so that its positions, its master and its zones use the same clock.
 pub(super) fn worker(v: Venue) {
+    // Real-time first: a 1 ms loop must not wait behind the load (Ward-Beck-Audio-Tap#34).
+    let _ = wbs_rackio::rt::promote(wbs_rackio::rt::PRIO);
     let rev = &REV[idx(v)];
     let mut seen = u64::MAX;
     let mut ins: Vec<In> = Vec::new();

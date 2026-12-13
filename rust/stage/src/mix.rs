@@ -88,6 +88,8 @@ fn ensure_out(m: usize, ch: usize) -> Arc<MxlFlow> {
 /// Why: the stage is one thread, so that all positions and all masters use the same clock. Gains move on a 10 ms
 /// ramp, so that a position that the user drags makes no click.
 pub(super) fn worker() {
+    // Real-time first: a 1 ms loop must not wait behind the load (Ward-Beck-Audio-Tap#34).
+    let _ = wbs_rackio::rt::promote(wbs_rackio::rt::PRIO);
     let mut rev = u64::MAX;
     let mut ins: Vec<In> = Vec::new();
     let mut tries = Instant::now() - Duration::from_secs(10);
