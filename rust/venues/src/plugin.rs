@@ -71,10 +71,15 @@ pub fn plug() {
     });
 }
 
-/// Gives the signal path step of a place's mix: each live position, where it stands and its level.
+/// Gives the signal path step of a place's mix (each live position, where it stands and its level) or of one of its
+/// zones (zone_hop).
 ///
-/// Why: the signal path view shows what feeds a flow. It returns None for a flow that is not a place's mix.
+/// Why: the signal path view shows what feeds a flow. It returns None for a flow that is not a place's mix or zone.
+/// A mix with no live position is idle on the signal map (XTM #25).
 fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
+    if let Some(h) = zone_hop(flow) {
+        return Some(h);
+    }
     let v = VENUES.into_iter().find(|v| crate::out_id(*v) == flow)?;
     let st = crate::status(v);
     let mut h = wbs_plugin::path::Hop::new();
@@ -89,5 +94,52 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     }
     let what = if on.is_empty() { "no position live".to_string() } else { on.join(", ") };
     let m = &st["master"];
-    Some(h.step(format!("M456 {}: {what}, mixed to {} at M477 MASTER {:+.1} dB", v.name(), m["format"].as_str().unwrap_or("2.0"), m["master_db"].as_f64().unwrap_or(0.0))))
+    let h = h.step(format!("M456 {}: {what}, mixed to {} at M477 MASTER {:+.1} dB", v.name(), m["format"].as_str().unwrap_or("2.0"), m["master_db"].as_f64().unwrap_or(0.0)));
+    Some(if on.is_empty() { h.idle() } else { h })
+}
+
+/// Gives the signal path of zone flow `wbs-<place>-zone-<n>`: its source (a flow, one channel of a flow, or the
+/// place's mix) and its talkback (always a flow: the picked one or its intercom key), then the M495 that sets them.
+///
+/// Why: XTM #25: each zone must have an edge back to its source on the signal map.
+fn zone_hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
+    let (v, k) = VENUES.into_iter().find_map(|v| {
+        let n: usize = flow.strip_prefix(&format!("wbs-{}-zone-", v.key()))?.parse().ok()?;
+        Some((v, n.checked_sub(1)?))
+    })?;
+    let st = crate::status(v);
+    let z = st["zones"].as_array()?.get(k)?;
+    let src = z["src"].as_str().unwrap_or("");
+    let tb = crate::zones::tb_of(k, z["tb_src"].as_str().unwrap_or(""));
+    // The source: the place's mix by name, else a flow or `flow#n` (one channel of it).
+    let src_flow = if src == crate::zones::MIX { crate::out_id(v) } else { src.split('#').next().unwrap_or("").to_string() };
+    let h = wbs_plugin::path::Hop::new().flow(src_flow).flow(tb.clone());
+    let what = format!(
+        "M495 {} {}: source {}, talkback {tb}, RETURN LEVEL {:+.1} dB{}{}{}",
+        v.name(),
+        z["name"].as_str().unwrap_or(""),
+        if src.is_empty() { "none" } else { src },
+        z["level_db"].as_f64().unwrap_or(0.0),
+        if z["mute"].as_bool().unwrap_or(false) { ", MUTE" } else { "" },
+        if z["dim"].as_bool().unwrap_or(false) { ", DIM" } else { "" },
+        if z["mono"].as_bool().unwrap_or(false) { ", MONO" } else { "" },
+    );
+    Some(h.step(what))
+}
+
+#[cfg(test)]
+mod tests {
+    use wbs_plugin::path::Input;
+
+    /// Checks that a zone's path has its source and its talkback (XTM #25: no zone is an island on the signal map).
+    #[test]
+    fn a_zone_is_fed_by_its_source_and_its_talkback() {
+        let v = crate::Venue::Gathering;
+        crate::lock(crate::place(v)).zones[0].src = crate::zones::MIX.into();
+        let h = super::hop("wbs-gathering-zone-1").expect("a zone has a path");
+        assert_eq!(h.inputs, vec![Input::Flow("wbs-gathering-mix".into()), Input::Flow("wbs-coms-zone1".into())]);
+        assert!(super::hop("wbs-gathering-zone-99").is_none());
+        // The mix with no live position waits for one: idle.
+        assert!(super::hop("wbs-gathering-mix").is_some_and(|h| h.idle || !h.inputs.is_empty()));
+    }
 }
