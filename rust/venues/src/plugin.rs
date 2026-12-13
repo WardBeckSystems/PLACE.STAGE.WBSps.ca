@@ -65,7 +65,7 @@ impl Plugin for VenuesPlugin {
 pub fn plug() {
     wbs_plugin::register(&VenuesPlugin);
     wbs_plugin::path::provide(hop);
-    std::thread::spawn(|| {
+    wbs_plugin::spawn_named("venues-start", || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         crate::start();
     });
