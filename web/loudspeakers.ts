@@ -118,7 +118,7 @@ function m495(z: Zone, online: boolean): string {
   const keys = KEYS.map(([l, t, on]) =>
     row(l === 'SUB' && on(z) ? `SUB ${SUB.exec(z.src)![1]}` : l, wink(`data-ls-src="${l}" data-ls-zone="${z.n}"`, on(z), `${l}: ${t}`, 'green'))).join('');
   const other = !KEYS.some(([, , on]) => on(z)) && z.src ? `<span class="ls-other" title="${esc(z.label || z.src)}">${dotName(z.label || z.src, 8, '', 'red')}</span>` : '';
-  const tb = z.tb_src ? (z.tb_label || z.tb_src) : `its intercom key ZONE ${z.n}`;
+  const tb = z.tb_src ? (z.tb_label || z.tb_src) : `the M718P PAGING ZONE ${z.n} (its pages, else its intercom key ZONE ${z.n})`;
   // The LIMITER, as on the M466: yellow knobs, the red LIM key under its lamp, the LIMIT 12 / 6 lamps.
   const thld = z.lim_thld_db ?? THLD0, rls = z.lim_rls_s ?? 0.5, off = online ? '' : ' disabled';
   const limWink = wink(`data-ls-k="lim" data-ls-zone="${z.n}"`, z.lim ?? true, 'LIM: the limiter in (out: no limiter)', true);
