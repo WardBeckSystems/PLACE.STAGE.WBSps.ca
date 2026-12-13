@@ -249,7 +249,7 @@ export class StageSet {
       const t = this.drag.mode === 'lift' ? fmtDb(p.level_db) : `PICK ${z > 0 ? '+' : ''}${Math.round(z * 100)}`;
       if (h) {
         said.push(t, h.bx, h.by, h.rx);
-        ops.push(() => { g.fillStyle = c.pick; g.font = font(h.rx * 0.8); g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(t, h.bx, h.by + h.ry + 3 * dpr); });
+        ops.push(() => textPic(g, t, h.bx, h.by + h.ry + 3 * dpr, font(h.rx * 0.8), c.pick, 'top'));
       }
     }
 
