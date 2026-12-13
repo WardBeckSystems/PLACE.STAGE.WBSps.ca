@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
-use wbs_rackio::{peaks, IdleWait, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
+use wbs_rackio::{peaks_f64, IdleWait, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
 
 /// The sample rate of the places, in Hz.
 const RATE: u32 = 48000;
@@ -23,6 +23,21 @@ const GLIDE_S: f64 = 0.15;
 const DELAY_MAX: usize = (RATE as usize) / 4;
 /// The length of the delay line of a picked place, in samples: as late as venue.rs PICK_LATE_MAX lets it be.
 const PICK_DELAY_MAX: usize = (RATE as f64 * crate::venue::PICK_LATE_MAX) as usize + 64;
+/// Below this a sample is silence (−100 dBFS).
+const QUIET: f64 = 1e-5;
+/// How long a place keeps mixing after its last sound or its last change, in seconds: the hall (about 2 s) and the
+/// longest delay line (1 s) ring out, and the gain ramps settle.
+///
+/// Why: fifteen places mixed silence for ever (user, 2026-12-13: "venues are consuming so much cpu"). After the tail
+/// a place rests: it writes silence and does no mixing until a sound or a change comes.
+const TAIL_S: f64 = 4.0;
+/// The pace of a resting place: one block each 80 ms (under MAX_BLOCK, 100 ms, so no input skips ahead).
+const REST_WAKE: Duration = Duration::from_millis(80);
+
+/// Tells if a block carries sound. Why: the rest of a place and the skip of a silent position.
+fn loud(x: &[f64]) -> bool {
+    x.iter().any(|v| v.abs() > QUIET)
+}
 
 /// One receiver: its source, the open reader and the read cursor in the ring.
 ///
@@ -201,10 +216,18 @@ pub(super) fn worker(v: Venue) {
     let mut hall = v.is_hall();
     let mut room = if hall { room::Room::hall() } else { room::Room::default() };
     let line = if picked(v).is_some() { PICK_DELAY_MAX } else { DELAY_MAX };
+    // The last sound or change, and whether the place rests (TAIL_S after it).
+    let tail = Duration::from_secs_f64(TAIL_S);
+    let mut sound = Instant::now();
+    let mut resting = false;
+    // For each position: the samples of sound still in its delay line. Why: a silent position is skipped only when
+    // its line is empty of sound, not for ever once the line was made.
+    let mut ring: Vec<usize> = Vec::new();
     loop {
         let now_rev = rev.load(Ordering::Acquire);
         if now_rev != seen {
             seen = now_rev;
+            sound = Instant::now();
             let want: Vec<String> = lock(place(v)).positions.iter().map(|p| p.flow.clone()).collect();
             if ins.len() != want.len() {
                 ins = want.iter().map(|s| In { src: s.clone(), r: None, cursor: 0 }).collect();
@@ -307,26 +330,60 @@ pub(super) fn worker(v: Venue) {
             continue;
         }
         let blocks: Vec<Vec<f64>> = ins.iter_mut().map(|i| i.take_mono(n)).collect();
+        // The zone inputs, read now so that a resting place still hears them (the mix is put in below).
+        let mut zraw: Vec<(Vec<Vec<f64>>, Vec<f64>)> = zin.iter_mut().map(|(a, b)| (if a.src == zones::MIX { Vec::new() } else { a.take(n) }, b.take_mono(n))).collect();
+        if blocks.iter().any(|b| loud(b)) || zraw.iter().any(|(p, t)| p.iter().any(|c| loud(c)) || loud(t)) {
+            sound = Instant::now();
+        }
+        if sound.elapsed() >= tail {
+            // At rest: silence out, no mixing. The outputs keep their clock for the modules that read them.
+            let mut s = lock(place(v));
+            if !resting {
+                resting = true;
+                s.positions.iter_mut().for_each(|p| p.peak.clear());
+                s.master.peak.clear();
+                s.zones.iter_mut().for_each(|z| z.peak.clear());
+            }
+            let mut writes = vec![(out, vec![vec![0.0; n]; ch])];
+            for (k, z) in s.zones.iter_mut().enumerate() {
+                let w = z.out.as_ref().map(|f| f.channel_count).unwrap_or(if z.src == zones::MIX { ch } else { 2 });
+                writes.push((zones::ensure(v, k, z, w), vec![vec![0.0; n]; w]));
+            }
+            drop(s);
+            for (o, buf) in writes {
+                wbs_mxl::write_planar(&o, &buf);
+            }
+            std::thread::sleep(REST_WAKE);
+            continue;
+        }
+        resting = false;
         let mut mix = vec![vec![0.0; n]; ch];
         let mut send = vec![0.0; n];
         {
             let mut s = lock(place(v));
-            for (p, blk) in s.positions.iter_mut().zip(&blocks) {
+            ring.resize(s.positions.len(), 0);
+            for ((p, blk), left) in s.positions.iter_mut().zip(&blocks).zip(ring.iter_mut()) {
                 if blk.is_empty() {
                     p.peak.clear();
+                } else {
+                    peaks_f64(std::slice::from_ref(blk), &mut p.peak);
+                }
+                // A late position (stadium, open field) still rings out of its line after its source stops; a
+                // silent position with nothing left in its line is skipped.
+                let heard = loud(blk);
+                if heard && v.is_late() {
+                    *left = line;
+                }
+                if !heard && *left == 0 {
+                    continue;
+                }
+                if !heard {
+                    *left = left.saturating_sub(n);
                 }
                 let k = p.gain() * distance_gain(v, p.x, p.y);
                 let target: Vec<f64> = pan::pan(v, &format, p.x, p.y).into_iter().map(|g| g * k).collect();
                 let rs = pan::room_send(v, p.x, p.y) * k;
-                // A late position (stadium, open field) still rings out of its line after its source stops.
-                let silent = blk.is_empty() && (!v.is_late() || p.line.is_empty());
-                if silent {
-                    continue;
-                }
                 let x0: Vec<f64> = if blk.is_empty() { vec![0.0; n] } else { blk.clone() };
-                if !blk.is_empty() {
-                    peaks(&[blk.iter().map(|x| *x as f32).collect::<Vec<f32>>()], &mut p.peak);
-                }
                 let src = if v.is_late() { delayed(p, &x0, delay_s(v, p.x, p.y) * RATE as f64, glide, line) } else { x0 };
                 p.g.resize(ch, 0.0);
                 for (c, (bus, tg)) in mix.iter_mut().zip(&target).enumerate() {
@@ -373,13 +430,17 @@ pub(super) fn worker(v: Venue) {
                 }
             }
             s.master.g = g;
-            let f: Vec<Vec<f32>> = mix.iter().map(|c| c.iter().map(|x| *x as f32).collect()).collect();
-            peaks(&f, &mut s.master.peak);
+            peaks_f64(&mix, &mut s.master.peak);
         }
         wbs_mxl::write_planar(&out, &mix);
         // The zones of the PA: each has its source (the mix, a bus, a sub …), its level, MUTE / DIM / MONO and its
         // talkback.
-        let progs: Vec<(Vec<Vec<f64>>, Vec<f64>)> = zin.iter_mut().map(|(a, b)| (if a.src == zones::MIX { mix.clone() } else { a.take(n) }, b.take_mono(n))).collect();
+        for ((a, _), (prog, _)) in zin.iter().zip(zraw.iter_mut()) {
+            if a.src == zones::MIX {
+                *prog = mix.clone();
+            }
+        }
+        let progs = zraw;
         let mut writes = Vec::new();
         {
             let mut s = lock(place(v));
@@ -410,8 +471,7 @@ pub(super) fn worker(v: Venue) {
                 (z.g, z.tg) = (g, tg);
                 // The limiter last: nothing after it can drive the loudspeakers past its ceiling.
                 z.lim.process(RATE, &mut buf);
-                let f: Vec<Vec<f32>> = buf.iter().map(|c| c.iter().map(|x| *x as f32).collect()).collect();
-                peaks(&f, &mut z.peak);
+                peaks_f64(&buf, &mut z.peak);
                 let out = zones::ensure(v, k, z, buf.len());
                 writes.push((out, buf));
             }
