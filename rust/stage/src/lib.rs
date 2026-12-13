@@ -18,6 +18,8 @@
 //! This file holds the state, the API and the start. Other files:
 //! - pan.rs: the level, the width of a format, the pan and the home marks.
 //! - mix.rs: the worker thread (the audio).
+//! - render.rs: the mix of one block (`pan_into`, `master_into`), which tests/golden.rs checks against tests/golden/
+//!   (after a meant change of the sound: `WBS_GOLDEN_BLESS=1 cargo test -p wbs-stage --test golden`).
 //! - store.rs: the settings in stage.json.
 //! - plugin.rs: the plugin that connects the crate to the Tap host.
 //!
@@ -31,8 +33,10 @@
 mod mix;
 mod pan;
 mod plugin;
+mod render;
 mod store;
 pub use pan::{channels_of, home, level_gain, pan};
+pub use render::{master_into, pan_into, ramp_step};
 pub use plugin::plug;
 
 use serde_json::{json, Map, Value};

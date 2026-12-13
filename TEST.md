@@ -14,8 +14,10 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 |---|---|
 | Links | Each link in the Markdown and HTML of this repo resolves. The files are tracked by git. The `#anchors` are on their headings. |
 | `cargo test -p wbs-stage` | The devices list (16 positions, 3 masters). The pan keeps the power. Where a position stands is where it sounds. The level (flat = OFF, max. +10 dB). A position cannot take a stage mix. The sixteen marks are different. Each parameter reads a value and its body parses. |
+| Golden files (part of `cargo test -p wbs-stage`) | The mix of one block (`render.rs`: the pan, the level and the MASTER LEVEL, after the ramps settle) of three positions in each of 2.0, 4.0 and 5.1. An impulse and a 1 kHz staircase (−60 … 0 dBFS) go in; the first samples, the third-octave bands, the energy, the tail and the level of each step are compared with `rust/stage/tests/golden/` (samples ±1e-4, levels ±0.1 dB). After a meant change of the sound: `WBS_GOLDEN_BLESS=1 cargo test -p wbs-stage --test golden`, then commit the files. |
 | `cargo test -p wbs-venues` | Each pan of each place keeps the power. Where a position stands is where it sounds. The delays, the distance gains and the room sends. The picked fields. The sixteen marks of each place. `flow#n`. The delay line. The zones of each place. The reverb rings and dies. |
 | The XTM, headless, on PLACEMENT → STAGE | At least 3 modules: M456, M456B and M477. No part outside a module. No script error. |
+| The XTM, headless, with `--golden` | Each view above, with the Tap blocked in the page: the model, the number of keys, the lit keys and the dot-matrix text of each module, compared with `test/golden/<view>.json`. After a meant change of the face: `node tools/module-test.mjs PLACE.STAGE.WBSps.ca --no-rust --no-api --bless`, then commit the files. |
 | `GET /api/stage` (only when the Tap answers on :8467) | The keys `positions`, `masters`, `formats` |
 
 Exit 0: each part passed or was skipped. A failure gives the reason under the summary table. The screenshot is in

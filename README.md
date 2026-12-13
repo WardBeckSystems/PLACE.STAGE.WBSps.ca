@@ -114,6 +114,7 @@ give each field.
 | `rust/stage/src/lib.rs` | The STAGE's state, `GET`/`POST /api/stage`, the devices list and the start |
 | `rust/stage/src/pan.rs` | The level, the width of a format, the pan and the sixteen home marks |
 | `rust/stage/src/mix.rs` | The worker thread: the positions in, the three mixes out |
+| `rust/stage/src/render.rs` | The mix of one block: a position panned into a master, then the MASTER LEVEL, on their ramps |
 | `rust/stage/src/store.rs` | The settings in `stage.json` |
 | `rust/stage/src/plugin.rs` | The plugin for the Tap host: the route, the signal path and the parameters |
 | `rust/stage/build.rs` | Writes the plugin's endpoint catalogue |
@@ -134,6 +135,9 @@ give each field.
 | `web/loudspeakers.ts` | The LOUDSPEAKERS view: one M495 for each PA zone |
 | `web/stage.css` | The face's styles |
 | `test/module-test.json` | The checks for `tools/module-test.mjs` (see [TEST.md](TEST.md)) |
+| `test/golden/` | The snapshots of the face for `tools/module-test.mjs --golden` (one file per view) |
+| `rust/stage/tests/golden.rs` | The golden-file test of the sound (see [TEST.md](TEST.md)) |
+| `rust/stage/tests/golden/` | The stored responses of `golden.rs` (one file per case) |
 
 The face imports shared parts only through the XTM shell (`src/modules/*`, `src/views/xtm/lib/*`). The Elma knob
 comes from `src/modules/elma-knob.ts`, and the wink key from `src/modules/wink.ts`. Both crates are mounted in the

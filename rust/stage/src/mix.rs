@@ -2,9 +2,9 @@
 //! The STAGE's worker thread: it reads the sixteen positions, pans them and writes the three M477 mixes.
 //!
 //! Why a separate file: the audio path is a different job from the API and the state (lib.rs). Only lib.rs uses
-//! this file (`start` spawns `worker`).
+//! this file (`start` spawns `worker`). The sums of a block are render.rs (`pan_into`, `master_into`).
 
-use super::{channels_of, level_gain, lock, out_id, out_label, stage, REV};
+use super::{channels_of, level_gain, lock, master_into, out_id, out_label, pan_into, ramp_step, stage, REV};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,8 +13,6 @@ use wbs_rackio::{peaks, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
 
 /// The sample rate of the stage, in Hz.
 const RATE: u32 = 48000;
-/// The time of the gain ramp, in seconds.
-const RAMP_S: f64 = 0.01;
 
 /// One position's receiver: its flow id, the open reader and the read cursor in the ring.
 ///
@@ -94,7 +92,7 @@ pub(super) fn worker() {
     let mut ins: Vec<In> = Vec::new();
     let mut tries = Instant::now() - Duration::from_secs(10);
     let mut quiet = Instant::now();
-    let step = 1.0 - (-1.0 / (RAMP_S * RATE as f64)).exp();
+    let step = ramp_step(RATE);
     loop {
         let now_rev = REV.load(Ordering::Acquire);
         if now_rev != rev {
@@ -168,33 +166,11 @@ pub(super) fn worker() {
                 }
                 peaks(&[blk.iter().map(|v| *v as f32).collect::<Vec<f32>>()], &mut p.peak);
                 for (m, (f, mix)) in formats.iter().zip(mixes.iter_mut()).enumerate() {
-                    let t = p.target(f);
-                    let g = &mut p.g[m];
-                    g.resize(mix.len(), 0.0);
-                    for (c, (bus, tg)) in mix.iter_mut().zip(&t).enumerate() {
-                        let mut x = g[c];
-                        if *tg == 0.0 && x < 1e-6 {
-                            g[c] = 0.0;
-                            continue;
-                        }
-                        for (o, v) in bus.iter_mut().zip(blk) {
-                            x += (tg - x) * step;
-                            *o += v * x;
-                        }
-                        g[c] = x;
-                    }
+                    pan_into(blk, &p.target(f), &mut p.g[m], step, mix);
                 }
             }
             for (x, mix) in s.masters.iter_mut().zip(mixes.iter_mut()) {
-                let t = level_gain(x.master_db);
-                let mut g = x.g;
-                for k in 0..n {
-                    g += (t - g) * step;
-                    for c in mix.iter_mut() {
-                        c[k] *= g;
-                    }
-                }
-                x.g = g;
+                master_into(mix, level_gain(x.master_db), &mut x.g, step);
                 let f: Vec<Vec<f32>> = mix.iter().map(|c| c.iter().map(|v| *v as f32).collect()).collect();
                 peaks(&f, &mut x.peak);
             }
