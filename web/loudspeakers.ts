@@ -16,6 +16,11 @@
  * - DIM LEVEL (−40 … −3 dB), at the right of MUTE · DIM · MONO · TALK; their names are between the keys and the knob.
  * - LEVEL.
  *
+ * The LIMITER of the M466 is at the left of the five source keys (user, 2026-12-12: "these need a limiter built in...
+ * so add the limiter functions and knobs from the M466"). From the top: the LIMIT 12 / 6 lamps, LIMIT THLD (yellow,
+ * 0 … +20, 0 = −20 dBFS), the LIM lamp over the red LIM key, RLS (yellow, 0.1 … 5 s). The names are the M466's. It is
+ * the last thing before the loudspeakers (the Tap's venues limiter.rs). The lamps follow lim_gr_db on each frame.
+ *
  * The keys are at the right edge, each with its name on its left (user, 2026-12-12: "on the right with text on the
  * left of the button").
  *
@@ -28,6 +33,7 @@ import { squareVuSvg, moveDial, SQVU_DEFS } from '../../src/modules/square-vu';
 import { dotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
 import { ELMA_KNOB } from '../../src/modules/elma-knob';
+import { elmaKnobSvg } from '../../src/modules/insert-rack';
 import { wink } from '../../src/modules/wink';
 import { onPlacement } from '../../src/modules/venue/current';
 import { tapBase } from '../../src/core/tap-base';
@@ -47,6 +53,8 @@ const RACK = 10;
 export interface Zone {
   n: number; name: string; src: string; label: string; tb_src: string; tb_label: string; level_db: number;
   mute: boolean; dim: boolean; dim_db?: number; mono: boolean; talk: boolean; keyed?: boolean; key_flow?: string; out_flow: string; out_dbfs: number[];
+  /** The LIMITER (the M466's): LIM, LIMIT THLD (panel dB, 0 = −20 dBFS), RLS (s), its gain reduction and lamps. */
+  lim?: boolean; lim_thld_db?: number; lim_rls_s?: number; lim_gr_db?: number; lim_led?: boolean; led6?: boolean; led12?: boolean;
 }
 
 /** Escapes text for HTML. Why: names and labels go into innerHTML. */
@@ -59,6 +67,21 @@ const rot = (db: number) => ((Math.max(LEVEL[0], Math.min(LEVEL[1], db)) - LEVEL
 const DIM: [number, number] = [-40, -3];
 /** Gives the rotation of the DIM LEVEL knob, in degrees. */
 const dimRot = (db: number) => ((Math.max(DIM[0], Math.min(DIM[1], db)) - DIM[0]) / (DIM[1] - DIM[0])) * 270 - 135;
+/** The range of LIMIT THLD on the panel, in dB, as on the M466 (0 = −20 dBFS). */
+const THLD: [number, number] = [0, 20];
+/** The LIMIT THLD of a new zone (the Tap's limiter.rs THLD0): +18, −2 dBFS. */
+const THLD0 = 18;
+/** The range of RLS, in seconds, as on the M466 (a log knob). */
+const RLS: [number, number] = [0.1, 5];
+/** Gives the rotation of the LIMIT THLD knob, in degrees. */
+const thldRot = (db: number) => ((Math.max(THLD[0], Math.min(THLD[1], db)) - THLD[0]) / (THLD[1] - THLD[0])) * 270 - 135;
+/** Gives where RLS is on its log knob, 0 … 1. Why: the M466's RLS is a log knob (M466.ts `log: true`). */
+const rlsT = (s: number) => Math.log(Math.max(RLS[0], Math.min(RLS[1], s)) / RLS[0]) / Math.log(RLS[1] / RLS[0]);
+/** Gives the RLS for a place 0 … 1 on its knob, in seconds (two digits). */
+const rlsOf = (t: number) => +(RLS[0] * (RLS[1] / RLS[0]) ** t).toFixed(2);
+/** Formats LIMIT THLD: "+18 (−2 dBFS)". */
+const fmtThld = (db: number) => `+${db} (${db - 20 === 0 ? '0' : `−${20 - db}`} dBFS)`;
+
 /** Formats a level: "OFF" or "+1.5 dB". */
 const fmt = (db: number) => (db <= LEVEL[0] ? 'OFF' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`);
 
@@ -88,12 +111,29 @@ function m495(z: Zone, online: boolean): string {
     row(l === 'SUB' && on(z) ? `SUB ${SUB.exec(z.src)![1]}` : l, wink(`data-ls-src="${l}" data-ls-zone="${z.n}"`, on(z), `${l}: ${t}`, 'green'))).join('');
   const other = !KEYS.some(([, , on]) => on(z)) && z.src ? `<span class="ls-other" title="${esc(z.label || z.src)}">${dotName(z.label || z.src, 8, '', 'red')}</span>` : '';
   const tb = z.tb_src ? (z.tb_label || z.tb_src) : `its intercom key ZONE ${z.n}`;
+  // The LIMITER, as on the M466: yellow knobs, the red LIM key under its lamp, the LIMIT 12 / 6 lamps.
+  const thld = z.lim_thld_db ?? THLD0, rls = z.lim_rls_s ?? 0.5, off = online ? '' : ' disabled';
+  const limWink = wink(`data-ls-k="lim" data-ls-zone="${z.n}"`, z.lim ?? true, 'LIM: the limiter in (out: no limiter)', true);
+  const limKey = online ? limWink.replace(' disabled', '') : limWink;
+  const lamp = (k: string, colour: string, title: string) => `<i class="ir-led ir-led-${colour}" data-ls-lamp="${k}" title="${esc(title)}"></i>`;
+  const limiter = `<div class="ls-lim">
+        <span class="ls-lim-leds">${lamp('led12', 'amber', 'LIMIT 12: it takes 12 dB or more')}<b>12</b>${lamp('led6', 'green', 'LIMIT 6: it takes 6 dB or more')}<b>6</b></span>
+        <span class="mf-lbl">LIMIT</span>
+        <div class="wr-pan ls-lim-knob" style="--rot:${thldRot(thld)}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
+          <input type="range" class="wr-mix-pan" data-ls-thld="${z.n}" min="${THLD[0]}" max="${THLD[1]}" step="0.5" value="${thld}" aria-label="${esc(`${z.name} LIMIT THLD`)}" title="${esc(`LIMIT THLD ${fmtThld(thld)}: the loudspeakers never get more (double-click: +${THLD0})`)}"${off}></div>
+        <span class="mf-lbl">LIMIT THLD</span>
+        <span class="ls-lim-key">${lamp('lim_led', 'red', 'LIM: the limiter is taking 1 dB or more')}${limKey}</span>
+        <span class="mf-lbl">LIM</span>
+        <div class="wr-pan ls-lim-knob" style="--rot:${rlsT(rls) * 270 - 135}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
+          <input type="range" class="wr-mix-pan" data-ls-rls="${z.n}" min="0" max="1" step="0.01" value="${rlsT(rls).toFixed(2)}" aria-label="${esc(`${z.name} limiter RLS`)}" title="${esc(`RLS ${rls} s: the limiter's release (double-click: 0.5 s)`)}"${off}></div>
+        <span class="mf-lbl">RLS</span>
+      </div>`;
   return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${z.n}" aria-label="${esc(`M495 ${z.name}`)}">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M495</span></div>
     <div class="mf-page ls-page">
       <span class="ls-name" data-ls-name="${z.n}" role="button" tabindex="0" title="${esc(`ZONE ${z.n}: ${z.name}. Click to name it`)}">${dotName(z.name, 8, '', 'yellow')}</span>
       <div class="ls-vu" data-ls-vu="${z.n}" title="${esc(`${z.out_flow}: what leaves for the loudspeakers`)}">${squareVuSvg(undefined, 'crop')}</div>
-      <div class="ls-keys">${keys}</div>
+      <div class="ls-keys ls-src">${limiter}${keys}</div>
       ${other}
       <div class="ls-keys ls-ctl">
         <div class="ls-dim"><div class="wr-pan ls-dim-knob" style="--rot:${dimRot(z.dim_db ?? -20)}deg">${ELMA_KNOB}
@@ -149,14 +189,15 @@ export class LoudspeakersView {
       }
       const b = t.closest<HTMLElement>('[data-ls-k]');
       if (b) {
-        const z = this.zones[+b.dataset.lsZone! - 1], k = b.dataset.lsK as 'mute' | 'dim' | 'mono';
-        if (z) this.set(z, { [k]: !z[k] });
+        const z = this.zones[+b.dataset.lsZone! - 1], k = b.dataset.lsK as 'mute' | 'dim' | 'mono' | 'lim';
+        // LIM is in until it is pressed out (a Tap without the limiter gives no `lim`).
+        if (z) this.set(z, { [k]: !(z[k] ?? k === 'lim') });
       }
     });
     // TALK: held.
     this.el.addEventListener('pointerdown', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-ls-talk]');
-      if (!t) { if ((e.target as HTMLElement).closest('[data-ls-level], [data-ls-dim]')) this.held = true; return; }
+      if (!t) { if ((e.target as HTMLElement).closest('[data-ls-level], [data-ls-dim], [data-ls-thld], [data-ls-rls]')) this.held = true; return; }
       const z = this.zones[+t.dataset.lsTalk! - 1];
       if (!z) return;
       e.preventDefault();
@@ -173,6 +214,18 @@ export class LoudspeakersView {
       if (dm) {
         dm.closest<HTMLElement>('.wr-pan')?.style.setProperty('--rot', `${dimRot(+dm.value)}deg`);
         this.post({ zone: +dm.dataset.lsDim!, dim_db: +dm.value });
+        return;
+      }
+      const th = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-thld]');
+      if (th) {
+        th.closest<HTMLElement>('.wr-pan')?.style.setProperty('--rot', `${thldRot(+th.value)}deg`);
+        this.post({ zone: +th.dataset.lsThld!, lim_thld_db: +th.value });
+        return;
+      }
+      const rl = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-rls]');
+      if (rl) {
+        rl.closest<HTMLElement>('.wr-pan')?.style.setProperty('--rot', `${+rl.value * 270 - 135}deg`);
+        this.post({ zone: +rl.dataset.lsRls!, lim_rls_s: rlsOf(+rl.value) });
         return;
       }
       const r = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-level]');
@@ -192,6 +245,10 @@ export class LoudspeakersView {
       if (r) { r.value = '0'; this.post({ zone: +r.dataset.lsLevel!, level_db: 0 }); }
       const dm = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-dim]');
       if (dm) { dm.value = '-20'; this.post({ zone: +dm.dataset.lsDim!, dim_db: -20 }); }
+      const th = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-thld]');
+      if (th) { th.value = String(THLD0); this.post({ zone: +th.dataset.lsThld!, lim_thld_db: THLD0 }); }
+      const rl = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-rls]');
+      if (rl) { rl.value = rlsT(0.5).toFixed(2); this.post({ zone: +rl.dataset.lsRls!, lim_rls_s: 0.5 }); }
     });
     this.render();
     return this;
@@ -232,7 +289,7 @@ export class LoudspeakersView {
     try {
       if (localStorage.getItem(COMS_ZONES) !== zones) { localStorage.setItem(COMS_ZONES, zones); window.dispatchEvent(new Event('xtm-coms-zones')); }
     } catch { /* none */ }
-    const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.dim_db, z.mono, z.talk, z.keyed, z.level_db])]);
+    const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.dim_db, z.mono, z.talk, z.keyed, z.level_db, z.lim, z.lim_thld_db, z.lim_rls_s])]);
     if (shape !== this.shape && !this.held) { this.shape = shape; this.render(); }
   }
 
@@ -249,8 +306,13 @@ export class LoudspeakersView {
     this.el.innerHTML = racks.join('');
   }
 
-  /** Moves the VU of each zone on each frame. 0 VU is −20 dBFS. */
+  /** Moves the VU of each zone and lights its limiter lamps on each frame. 0 VU is −20 dBFS. */
   private paint(): void {
+    // The lamps change too often to draw the module again: only their `lit` (if it glows it goes).
+    this.el.querySelectorAll<HTMLElement>('[data-ls-lamp]').forEach((l) => {
+      const z = this.zones[+(l.closest<HTMLElement>('[data-ls]')?.dataset.ls ?? 0) - 1], k = l.dataset.lsLamp as 'lim_led' | 'led6' | 'led12';
+      l.classList.toggle('lit', this.online && !!z?.[k]);
+    });
     this.el.querySelectorAll<HTMLElement>('[data-ls-vu]').forEach((v) => {
       const z = this.zones[+v.dataset.lsVu! - 1], n = v.querySelector('.ir-vusq-needle');
       const d = this.online && z?.out_dbfs?.length ? Math.max(...z.out_dbfs) : -120;

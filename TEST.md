@@ -36,6 +36,8 @@ Start the Audio Tap (`http://localhost:8467`) and open the XTM.
 6. Open ARENA. Make sure that it mixes in the same way (`wbs-venues`).
 7. Open MONITORING → LOUDSPEAKERS. Make sure that each zone of the place shows one M495. Hold TALK and make sure that
    the key is lit.
+8. On one M495, turn LIMIT THLD down to 0 (−20 dBFS) and play the programme loud. Make sure that the LIM lamp and
+   LIMIT 6 light and the VU stays at or below 0 VU. Push LIM out: the lamps go dark and the VU goes up.
 
 Last test by hand: no record in this repository.
 

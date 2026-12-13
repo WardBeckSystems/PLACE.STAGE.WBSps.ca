@@ -1,6 +1,6 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! The worker thread of each place: it reads the positions, pans them, adds the room and the delay, writes the
-//! place's mix, then writes each zone of the PA.
+//! place's mix, then writes each zone of the PA (through its limiter, limiter.rs).
 //!
 //! Why a separate file: the audio path is a different job from the API and the state (lib.rs). lib.rs uses
 //! `worker` (in `start`) and `split_src` (to check a POST).
@@ -390,6 +390,8 @@ pub(super) fn worker(v: Venue) {
                     }
                 }
                 (z.g, z.tg) = (g, tg);
+                // The limiter last: nothing after it can drive the loudspeakers past its ceiling.
+                z.lim.process(RATE, &mut buf);
                 let f: Vec<Vec<f32>> = buf.iter().map(|c| c.iter().map(|x| *x as f32).collect()).collect();
                 peaks(&f, &mut z.peak);
                 let out = zones::ensure(v, k, z, buf.len());

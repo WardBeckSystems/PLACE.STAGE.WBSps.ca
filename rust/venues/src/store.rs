@@ -5,7 +5,7 @@
 //! each POST and `restore` in `start`.
 
 use super::{lock, pick, place, FORMATS, LEVEL_RANGE, POSITIONS};
-use crate::{home, picked, zones, zones::Zone, zones::ZONES_MAX, VENUES};
+use crate::{home, limiter, picked, zones, zones::Zone, zones::ZONES_MAX, VENUES};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
@@ -26,7 +26,8 @@ pub(super) fn save() {
             "master": {"format": s.master.format, "master_db": s.master.master_db},
             "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>(),
             "zones": s.zones.iter().map(|z| json!({"name": z.name, "x": z.x, "y": z.y, "src": z.src, "tb_src": z.tb_src, "level_db": z.level_db,
-                "mute": z.mute, "dim": z.dim, "dim_db": z.dim_db, "mono": z.mono})).collect::<Vec<_>>(),
+                "mute": z.mute, "dim": z.dim, "dim_db": z.dim_db, "mono": z.mono,
+                "lim": z.lim.on, "lim_thld_db": z.lim.thld_db, "lim_rls_s": z.lim.rls_s})).collect::<Vec<_>>(),
         });
         if let Some(p) = picked(v) {
             o["pick"] = json!({"key": p.key, "name": p.name, "half": [p.sport.half.0, p.sport.half.1], "near": p.sport.near,
@@ -79,6 +80,8 @@ pub(super) fn restore() {
                 let b = |k: &str| q.get(k).and_then(Value::as_bool).unwrap_or(false);
                 (z.mute, z.dim, z.mono) = (b("mute"), b("dim"), b("mono"));
                 z.dim_db = f(q, "dim_db", zones::DIM_DB).clamp(zones::DIM_RANGE[0], zones::DIM_RANGE[1]);
+                // A zone saved before the limiter gets it in, at its defaults (limiter.rs).
+                z.lim.set(Some(q.get("lim").and_then(Value::as_bool).unwrap_or(true)), Some(f(q, "lim_thld_db", limiter::THLD0)), Some(f(q, "lim_rls_s", limiter::RLS0)));
                 z
             }).collect();
         }

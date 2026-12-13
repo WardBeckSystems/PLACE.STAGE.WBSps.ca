@@ -31,3 +31,14 @@
 .ls-keys > .mf-silk { text-align: right; font-size: 0.66rem; letter-spacing: 0.04em; color: var(--wbs-ink, #f1f4f7); }
 .ls-level, .ls-level .wr-elma { width: 44px; height: 44px; }
 .ls-other { width: 92%; }
+/* The LIMITER of the M466 at the left of the source keys (user, 2026-12-12: "these need a limiter built in... so add the
+   limiter functions and knobs from the M466"): LIMIT 12 / 6, LIMIT THLD, the LIM lamp and key, RLS; yellow caps as on the M466 */
+.ls-keys.ls-src { grid-template-columns: auto 1fr 24px; padding-left: 8px; }
+.ls-src > .mf-silk { grid-column: 2; }
+.ls-src > .mf-wink { grid-column: 3; }
+.ls-lim { grid-column: 1; grid-row: 1 / span 5; display: flex; flex-direction: column; align-items: center; gap: 2px; align-self: stretch; justify-content: space-between; }
+.ls-lim .mf-lbl { font-size: 0.5rem; white-space: nowrap; }
+.ls-lim-leds { display: flex; align-items: center; gap: 3px; font: 800 0.5rem/1 'Helvetica Neue', Helvetica, Arial, sans-serif; color: var(--wbs-ink, #e6eaee); }
+.ls-lim .ir-led { display: inline-block; width: 9px; height: 9px; box-sizing: border-box; }
+.ls-lim-knob, .ls-lim-knob .wr-elma { width: 30px; height: 30px; }
+.ls-lim-key { display: flex; flex-direction: column; align-items: center; gap: 3px; }

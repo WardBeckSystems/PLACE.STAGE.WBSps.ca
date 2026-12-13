@@ -79,6 +79,7 @@ Each zone of the picked place is one M495 Stereo Monitor Module (`web/loudspeake
 | MUTE · DIM · MONO | The relays of the zone. |
 | TALK | Held: the talkback goes to the zone, with the programme dipped 15 dB. It is also lit while the intercom key ZONE<n> carries a voice. |
 | LEVEL | The return level of the zone (−60 dB = OFF … +10 dB; double-click: 0 dB). |
+| LIMIT 12 · 6 · LIMIT THLD · LIM · RLS | The limiter of the M466, the last stage before the loudspeakers (`rust/venues/src/limiter.rs`). LIMIT THLD: the ceiling, 0 … +20 (0 = −20 dBFS; double-click: +18 = −2 dBFS). LIM: in / out, its lamp lit at 1 dB of gain reduction. RLS: the release, 0.1 … 5 s. LIMIT 6 / 12 are lit at 6 / 12 dB. The loudspeakers never get more than the ceiling. |
 
 ## API
 
@@ -123,6 +124,7 @@ give each field.
 | `rust/venues/src/pan.rs` | The pan of each place, the delay, the distance gain and the room send |
 | `rust/venues/src/marks.rs` | The sixteen home marks of each place |
 | `rust/venues/src/zones.rs` | The PA zones: their state, flows, names and first places |
+| `rust/venues/src/limiter.rs` | The limiter of each zone: the M466's (Plugin-Core inserts M466L), then a hard ceiling |
 | `rust/venues/src/room.rs` | The reverb of the rooms and the hall |
 | `rust/venues/src/mix.rs` | The worker thread of each place: positions, delay, room, mix and zones |
 | `rust/venues/src/store.rs` | The settings in `venues.json` |

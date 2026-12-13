@@ -46,6 +46,7 @@
 //! - pan.rs: the pan, the delay, the distance gain and the room send.
 //! - marks.rs: the sixteen home marks of each place.
 //! - zones.rs: the zones of the PA (an M495 each on the XTM).
+//! - limiter.rs: the limiter of each zone (the M466's).
 //! - room.rs: the reverb of the rooms and the hall.
 //! - mix.rs: the worker thread of each place (the audio).
 //! - store.rs: the settings in venues.json.
@@ -60,14 +61,17 @@
 //! - POST /api/sports | /api/places also: {pick: {key, name, half: [w, d] m, near m, room: [a, b] | null, hall, late,
 //!   home: [[x, y]] ×16}}. Their GET gives {pick: {key, name}}.
 //! - POST the zones of the PA (zones.rs, an M495 each on the XTM): {zone: 1…16, src?, tb_src?, level_db?, mute?, dim?,
-//!   dim_db? (−40 … −3), mono?, talk?, x?, y?, name?, home?: true}, {zone_add: name?}, {zone_remove: 1…16}.
+//!   dim_db? (−40 … −3), mono?, talk?, lim?, lim_thld_db? (0 … +20, 0 = −20 dBFS), lim_rls_s? (0.1 … 5), x?, y?, name?,
+//!   home?: true}, {zone_add: name?}, {zone_remove: 1…16}.
 //! - GET also gives zones: [{n, name, x, y, home: [x, y], src, label, tb_src, tb_label, level_db, mute, dim, dim_db,
-//!   mono, talk, keyed, key_flow, channels, out_flow, out_dbfs}], zones_max, subs: [flow] ×8.
+//!   mono, talk, keyed, key_flow, channels, out_flow, out_dbfs, lim, lim_thld_db, lim_rls_s, lim_gr_db, lim_led, led6,
+//!   led12}], zones_max, subs: [flow] ×8.
 //! - The talkback of a zone ("" tb_src) is its key on the intercom, COMS ZONE<n> (wbs-coms-zone<n>). The zone hears
 //!   it, with the programme dipped, while TALK is held or while the key carries a voice (−50 dBFS, held 0.5 s).
 //!
 //! The Tap keeps the settings in venues.json beside the log.
 
+mod limiter;
 mod marks;
 mod mix;
 mod pan;
@@ -215,12 +219,18 @@ pub fn status(v: Venue) -> Value {
     let m = &s.master;
     let pick = picked(v).map(|p| json!({"key": p.key, "name": p.name}));
     let homes = zones::zones0(v);
-    let zs: Vec<Value> = s.zones.iter().enumerate().map(|(k, z)| json!({
+    let zs: Vec<Value> = s.zones.iter().enumerate().map(|(k, z)| {
+        let mut j = json!({
         "n": k + 1, "name": z.name, "x": z.x, "y": z.y, "home": homes.get(k).map(|h| json!([h.1 .0, h.1 .1])),
         "src": z.src, "label": z.label, "tb_src": z.tb_src, "tb_label": z.tb_label, "level_db": z.level_db,
         "mute": z.mute, "dim": z.dim, "dim_db": z.dim_db, "mono": z.mono, "talk": z.talk, "keyed": z.hold > 0, "key_flow": zones::key_flow(k),
         "channels": z.out.as_ref().map(|f| f.channel_count).unwrap_or(0), "out_flow": zones::out_id(v, k), "out_dbfs": db(&z.peak),
-    })).collect();
+        });
+        if let (Some(o), Value::Object(l)) = (j.as_object_mut(), z.lim.json()) {
+            o.extend(l);
+        }
+        j
+    }).collect();
     json!({
         "venue": v.key(), "pick": pick, "positions": positions,
         "master": {"format": m.format, "master_db": m.master_db, "channels": channels_of(&m.format), "out_flow": out_id(v), "out_label": out_label(v), "out_dbfs": db(&m.peak)},
@@ -345,6 +355,8 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
     if let Some(l) = num(d, "dim_db", zones::DIM_RANGE)? {
         z.dim_db = l;
     }
+    let lim = d.get("lim").map(wbs_pyshim::truthy);
+    z.lim.set(lim, num(d, "lim_thld_db", limiter::THLD_RANGE)?, num(d, "lim_rls_s", limiter::RLS_RANGE)?);
     for (k, b) in [("mute", &mut z.mute), ("dim", &mut z.dim), ("mono", &mut z.mono), ("talk", &mut z.talk)] {
         if let Some(o) = d.get(k) {
             *b = wbs_pyshim::truthy(o);
