@@ -62,10 +62,11 @@
 //!   home: [[x, y]] ×16}}. Their GET gives {pick: {key, name}}.
 //! - POST the zones of the PA (zones.rs, an M495 each on the XTM): {zone: 1…16, src?, tb_src?, level_db?, mute?, dim?,
 //!   dim_db? (−40 … −3), mono?, talk?, lim?, lim_thld_db? (0 … +20, 0 = −20 dBFS), lim_rls_s? (0.1 … 5), x?, y?, name?,
-//!   home?: true}, {zone_add: name?}, {zone_remove: 1…16}.
+//!   home?: true, amb?: bool, amb_src?: flow (the M417's sensing microphone), amb_settings?: {mode, ratio, max_gain_db,
+//!   response_s, ref_db, leak_db, set}}, {zone_add: name?}, {zone_remove: 1…16}.
 //! - GET also gives zones: [{n, name, x, y, home: [x, y], src, label, tb_src, tb_label, level_db, mute, dim, dim_db,
 //!   mono, talk, keyed, key_flow, channels, out_flow, out_dbfs, lim, lim_thld_db, lim_rls_s, lim_gr_db, lim_led, led6,
-//!   led12}], zones_max, subs: [flow] ×8.
+//!   led12, amb, amb_src, amb_label, amb_settings, amb_gain_db, amb_noise_db, amb_sampling}], zones_max, subs: [flow] ×8.
 //! - The talkback of a zone ("" tb_src) is its key on the intercom, COMS ZONE<n> (wbs-coms-zone<n>). The zone hears
 //!   it, with the programme dipped, while TALK is held or while the key carries a voice (−50 dBFS, held 0.5 s).
 //!
@@ -229,6 +230,14 @@ pub fn status(v: Venue) -> Value {
         if let (Some(o), Value::Object(l)) = (j.as_object_mut(), z.lim.json()) {
             o.extend(l);
         }
+        let am = z.amb.dsp.meters();
+        j["amb"] = json!(z.amb.on);
+        j["amb_src"] = json!(z.amb_src);
+        j["amb_label"] = json!(z.amb_label);
+        j["amb_settings"] = z.amb.dsp.settings();
+        j["amb_gain_db"] = am["gain_db"].clone();
+        j["amb_noise_db"] = am["noise_db"].clone();
+        j["amb_sampling"] = am["sampling"].clone();
         j
     }).collect();
     json!({
@@ -335,7 +344,7 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
         return Ok(());
     }
     let n = d.get("zone").and_then(Value::as_u64).filter(|n| (1..=s.zones.len() as u64).contains(n)).ok_or(format!("zone must be 1 … {}", s.zones.len()))? as usize - 1;
-    let (src, tb) = (zone_src(d, "src")?, zone_src(d, "tb_src")?);
+    let (src, tb, amb_src) = (zone_src(d, "src")?, zone_src(d, "tb_src")?, zone_src(d, "amb_src")?);
     let home = zones::zones0(v).get(n).map(|h| h.1).unwrap_or((0.0, 0.0));
     let z = &mut s.zones[n];
     let mut reopen = false;
@@ -348,6 +357,17 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
         z.tb_src = f;
         z.tb_label.clear();
         reopen = true;
+    }
+    if let Some(f) = amb_src.filter(|f| *f != z.amb_src) {
+        z.amb_src = f;
+        z.amb_label.clear();
+        reopen = true;
+    }
+    if let Some(Value::Object(a)) = d.get("amb_settings") {
+        z.amb.dsp.set(a).map_err(|e| format!("zone {}: M417: {e}", n + 1))?;
+    }
+    if let Some(o) = d.get("amb") {
+        z.amb.on = wbs_pyshim::truthy(o);
     }
     if let Some(l) = num(d, "level_db", LEVEL_RANGE)? {
         z.level_db = l;

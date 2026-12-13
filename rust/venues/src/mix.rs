@@ -149,6 +149,23 @@ impl In {
     }
 }
 
+/// Runs a zone's M417 over its programme `buf`, keyed by the sensing microphone `key`.
+///
+/// Why: the M417 (Plugin-Core) works in f32 planar, the zones in f64.
+fn ambient(m: &mut wbs_insert_dsp::Insert, buf: &mut [Vec<f64>], key: &[f64]) {
+    let mut f: Vec<Vec<f32>> = buf.iter().map(|c| c.iter().map(|&v| v as f32).collect()).collect();
+    let k: Vec<f32> = key.iter().map(|&v| v as f32).collect();
+    {
+        let mut refs: Vec<&mut [f32]> = f.iter_mut().map(|c| c.as_mut_slice()).collect();
+        m.dsp.process_keyed(RATE, &mut refs, &[&k]);
+    }
+    for (c, s) in buf.iter_mut().zip(&f) {
+        for (o, &x) in c.iter_mut().zip(s) {
+            *o = f64::from(x);
+        }
+    }
+}
+
 /// Gives the output flow of place `v`, `ch` channels wide. It makes the flow again when the width changes.
 ///
 /// Why: a change of FORMAT changes the width of the mix. The router must always find `out_id(v)`.
@@ -206,7 +223,8 @@ pub(super) fn worker(v: Venue) {
     let mut seen = u64::MAX;
     let mut ins: Vec<In> = Vec::new();
     // The programme input and the talkback input of each zone.
-    let mut zin: Vec<(In, In)> = Vec::new();
+    // And the sensing microphone of its M417 (AMB).
+    let mut zin: Vec<(In, In, In)> = Vec::new();
     let mut tries = Instant::now() - Duration::from_secs(10);
     let mut quiet = Instant::now();
     // The place waits for the next commit of its first open position (Tap #30), not a 2 … 5 ms poll.
@@ -239,20 +257,24 @@ pub(super) fn worker(v: Venue) {
                     *i = In { src: w.clone(), r: None, cursor: 0 };
                 }
             }
-            let zw: Vec<(String, String)> = lock(place(v)).zones.iter().enumerate().map(|(k, z)| (z.src.clone(), zones::tb_of(k, &z.tb_src))).collect();
-            zin.resize_with(zw.len(), || (In { src: String::new(), r: None, cursor: 0 }, In { src: String::new(), r: None, cursor: 0 }));
-            for ((a, b), (sa, sb)) in zin.iter_mut().zip(&zw) {
+            let zw: Vec<(String, String, String)> = lock(place(v)).zones.iter().enumerate().map(|(k, z)| (z.src.clone(), zones::tb_of(k, &z.tb_src), z.amb_src.clone())).collect();
+            let none = || In { src: String::new(), r: None, cursor: 0 };
+            zin.resize_with(zw.len(), || (none(), none(), none()));
+            for ((a, b, c), (sa, sb, sc)) in zin.iter_mut().zip(&zw) {
                 if a.src != *sa {
                     *a = In { src: sa.clone(), r: None, cursor: 0 };
                 }
                 if b.src != *sb {
                     *b = In { src: sb.clone(), r: None, cursor: 0 };
                 }
+                if c.src != *sc {
+                    *c = In { src: sc.clone(), r: None, cursor: 0 };
+                }
             }
             tries = Instant::now() - Duration::from_secs(10);
         }
         let closed = |i: &In| !i.src.is_empty() && i.src != zones::MIX && i.r.is_none();
-        if (ins.iter().any(closed) || zin.iter().any(|(a, b)| closed(a) || closed(b))) && tries.elapsed() >= Duration::from_secs(1) {
+        if (ins.iter().any(closed) || zin.iter().any(|(a, b, c)| closed(a) || closed(b) || closed(c))) && tries.elapsed() >= Duration::from_secs(1) {
             tries = Instant::now();
             let mut why = Vec::new();
             for (k, i) in ins.iter_mut().enumerate() {
@@ -275,15 +297,16 @@ pub(super) fn worker(v: Venue) {
                     None => why.push(format!("POSITION {}: {} not found", k + 1, i.src)),
                 }
             }
-            for (k, (a, b)) in zin.iter_mut().enumerate() {
-                for (i, tb) in [(a, false), (b, true)] {
+            for (k, (a, b, c)) in zin.iter_mut().enumerate() {
+                // 0 the programme, 1 the talkback, 2 the AMB sensing microphone
+                for (i, which) in [(a, 0), (b, 1), (c, 2)] {
                     match i.open() {
                         Some(Ok(l)) => {
                             if let Some(z) = lock(place(v)).zones.get_mut(k) {
-                                if tb { z.tb_label = l } else { z.label = l }
+                                match which { 1 => z.tb_label = l, 2 => z.amb_label = l, _ => z.label = l }
                             }
                         }
-                        Some(Err(e)) => why.push(format!("ZONE {}{}: {e}", k + 1, if tb { " TALKBACK" } else { "" })),
+                        Some(Err(e)) => why.push(format!("ZONE {}{}: {e}", k + 1, ["", " TALKBACK", " AMB"][which])),
                         None => {}
                     }
                 }
@@ -333,7 +356,9 @@ pub(super) fn worker(v: Venue) {
         }
         let blocks: Vec<Vec<f64>> = ins.iter_mut().map(|i| i.take_mono(n)).collect();
         // The zone inputs, read now so that a resting place still hears them (the mix is put in below).
-        let mut zraw: Vec<(Vec<Vec<f64>>, Vec<f64>)> = zin.iter_mut().map(|(a, b)| (if a.src == zones::MIX { Vec::new() } else { a.take(n) }, b.take_mono(n))).collect();
+        let mut zraw: Vec<(Vec<Vec<f64>>, Vec<f64>)> = zin.iter_mut().map(|(a, b, _)| (if a.src == zones::MIX { Vec::new() } else { a.take(n) }, b.take_mono(n))).collect();
+        // The AMB sensing microphones (not sound of the place: they do not keep it awake).
+        let zamb: Vec<Vec<f64>> = zin.iter_mut().map(|(_, _, c)| c.take_mono(n)).collect();
         if blocks.iter().any(|b| loud(b)) || zraw.iter().any(|(p, t)| p.iter().any(|c| loud(c)) || loud(t)) {
             sound = Instant::now();
         }
@@ -437,7 +462,7 @@ pub(super) fn worker(v: Venue) {
         wbs_mxl::write_planar(&out, &mix);
         // The zones of the PA: each has its source (the mix, a bus, a sub …), its level, MUTE / DIM / MONO and its
         // talkback.
-        for ((a, _), (prog, _)) in zin.iter().zip(zraw.iter_mut()) {
+        for ((a, _, _), (prog, _)) in zin.iter().zip(zraw.iter_mut()) {
             if a.src == zones::MIX {
                 *prog = mix.clone();
             }
@@ -446,13 +471,17 @@ pub(super) fn worker(v: Venue) {
         let mut writes = Vec::new();
         {
             let mut s = lock(place(v));
-            for (k, (z, (prog, tb))) in s.zones.iter_mut().zip(progs).enumerate() {
+            for (k, ((z, (prog, tb)), amb)) in s.zones.iter_mut().zip(progs).zip(zamb).enumerate() {
                 let wide = z.out.as_ref().map(|f| f.channel_count).unwrap_or(2);
                 let mut buf = if prog.is_empty() { vec![vec![0.0; n]; wide] } else { prog };
                 if z.mono && buf.len() > 1 {
                     let k1 = 1.0 / buf.len() as f64;
                     let m: Vec<f64> = (0..n).map(|i| buf.iter().map(|c| c[i]).sum::<f64>() * k1).collect();
                     buf.iter_mut().for_each(|c| c.copy_from_slice(&m));
+                }
+                // AMB: the M417 follows the crowd in the sensing microphone, on the programme, before LEVEL.
+                if z.amb.on && !amb.is_empty() {
+                    ambient(&mut z.amb, &mut buf, &amb);
                 }
                 // The talkback is heard while TALK is held, or while the intercom key (or the picked talkback) carries
                 // a voice.
@@ -492,6 +521,24 @@ pub(super) fn worker(v: Venue) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The zone's AMB: a crowd 20 dB over REF in the sensing microphone raises the programme to MAX GAIN (10 dB).
+    #[test]
+    fn amb_raises_a_zone_with_its_crowd() {
+        let mut m = zones::amb0();
+        m.on = true;
+        m.dsp.set(serde_json::json!({"ratio": 1.0, "response_s": 1.0, "ref_db": -60.0, "max_gain_db": 10.0}).as_object().unwrap()).unwrap();
+        let mut seed = 5u32;
+        let mut last = 0.0;
+        for _ in 0..300 {
+            let key: Vec<f64> = (0..480).map(|_| { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; (seed as f64 / u32::MAX as f64 - 0.5) * 0.0346 }).collect();
+            let mut buf = vec![vec![0.1f64; 480]; 2];
+            ambient(&mut m, &mut buf, &key);
+            last = buf[1][479];
+        }
+        let db = 20.0 * (last / 0.1).log10();
+        assert!((db - 10.0).abs() < 0.5, "{db:.2} dB");
+    }
 
     #[test]
     fn a_position_takes_one_channel_with_hash_n() {

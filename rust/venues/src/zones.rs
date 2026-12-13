@@ -16,6 +16,9 @@
 //! - TALKBACK: a second source (a mic, an intercom line). The zone hears it while TALK is held, with the programme
 //!   dipped under it (TALK_DIP_DB).
 //! - LIMITER: the M466's limiter (limiter.rs) on what leaves for the loudspeakers, after LEVEL, DIM, MUTE and TALK.
+//! - AMB: the M417 Ambient Compensator (Ambient-Compensator.WBSps.ca, through Plugin-Core's inserts; DSP Modules Audit
+//!   2026-12-13, 2026|59, XTM#121: "each venue PA zone"): a sensing microphone in the zone (`amb_src`) raises the
+//!   zone's programme as the crowd rises, CONT or GATED, before LEVEL (the programme, not the talkback, follows).
 //! - Place: the zone stands on the floor of the place on its home mark until the user moves it.
 //!
 //! Why a separate file: the zones are their own part of the place, with their own state and flows. lib.rs (the
@@ -26,6 +29,7 @@ use wbs_mxl::{engine, MxlFlow};
 use wbs_rackio::RING_S;
 
 use crate::limiter::Limiter;
+use wbs_insert_dsp::Insert;
 use crate::Venue;
 
 /// The most zones a place has.
@@ -72,13 +76,24 @@ pub struct Zone {
     pub peak: Vec<f32>,
     /// The limiter on the output: LIM, LIMIT THLD, RLS (limiter.rs).
     pub lim: Limiter,
+    /// AMB: the sensing microphone (a flow, or flow#n), its label, and the M417 (its `on` = the AMB key).
+    pub amb_src: String,
+    pub amb_label: String,
+    pub amb: Insert,
     pub out: Option<Arc<MxlFlow>>,
+}
+
+/// Gives a zone's M417, out until AMB is pressed. Why: new and restored zones.
+pub fn amb0() -> Insert {
+    let mut i = Insert::new("M417").expect("Plugin-Core lists the M417");
+    i.on = false;
+    i
 }
 
 impl Zone {
     /// Makes a zone named `name` at (x, y), with the console's master as its source. Why: new and restored zones.
     pub fn new(name: &str, (x, y): (f64, f64)) -> Zone {
-        Zone { name: name.into(), x, y, src: SRC0.into(), label: String::new(), level_db: 0.0, mute: false, dim: false, dim_db: DIM_DB, mono: false, tb_src: String::new(), tb_label: String::new(), talk: false, g: 0.0, tg: 0.0, hold: 0, peak: Vec::new(), lim: Limiter::new(), out: None }
+        Zone { name: name.into(), x, y, src: SRC0.into(), label: String::new(), level_db: 0.0, mute: false, dim: false, dim_db: DIM_DB, mono: false, tb_src: String::new(), tb_label: String::new(), talk: false, g: 0.0, tg: 0.0, hold: 0, peak: Vec::new(), lim: Limiter::new(), amb_src: String::new(), amb_label: String::new(), amb: amb0(), out: None }
     }
 }
 

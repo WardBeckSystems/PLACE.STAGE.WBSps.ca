@@ -27,7 +27,8 @@ pub(super) fn save() {
             "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>(),
             "zones": s.zones.iter().map(|z| json!({"name": z.name, "x": z.x, "y": z.y, "src": z.src, "tb_src": z.tb_src, "level_db": z.level_db,
                 "mute": z.mute, "dim": z.dim, "dim_db": z.dim_db, "mono": z.mono,
-                "lim": z.lim.on, "lim_thld_db": z.lim.thld_db, "lim_rls_s": z.lim.rls_s})).collect::<Vec<_>>(),
+                "lim": z.lim.on, "lim_thld_db": z.lim.thld_db, "lim_rls_s": z.lim.rls_s,
+                "amb": z.amb.on, "amb_src": z.amb_src, "amb_settings": z.amb.dsp.settings()})).collect::<Vec<_>>(),
         });
         if let Some(p) = picked(v) {
             o["pick"] = json!({"key": p.key, "name": p.name, "half": [p.sport.half.0, p.sport.half.1], "near": p.sport.near,
@@ -82,6 +83,12 @@ pub(super) fn restore() {
                 z.dim_db = f(q, "dim_db", zones::DIM_DB).clamp(zones::DIM_RANGE[0], zones::DIM_RANGE[1]);
                 // A zone saved before the limiter gets it in, at its defaults (limiter.rs).
                 z.lim.set(Some(q.get("lim").and_then(Value::as_bool).unwrap_or(true)), Some(f(q, "lim_thld_db", limiter::THLD0)), Some(f(q, "lim_rls_s", limiter::RLS0)));
+                // AMB (the M417): out, with no sensing microphone, in a zone saved before it.
+                z.amb_src = q.get("amb_src").and_then(Value::as_str).unwrap_or_default().to_string();
+                z.amb.on = b("amb");
+                if let Some(Value::Object(a)) = q.get("amb_settings") {
+                    let _ = z.amb.dsp.set(a);
+                }
                 z
             }).collect();
         }
