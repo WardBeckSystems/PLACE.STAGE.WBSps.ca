@@ -67,7 +67,8 @@
 //! - GET also gives zones: [{n, name, x, y, home: [x, y], src, label, tb_src, tb_label, level_db, mute, dim, dim_db,
 //!   mono, talk, keyed, key_flow, channels, out_flow, out_dbfs, lim, lim_thld_db, lim_rls_s, lim_gr_db, lim_led, led6,
 //!   led12, amb, amb_src, amb_label, amb_settings, amb_gain_db, amb_noise_db, amb_sampling}], zones_max, subs: [flow] ×8.
-//! - The talkback of a zone ("" tb_src) is its key on the intercom, COMS ZONE<n> (wbs-coms-zone<n>). The zone hears
+//! - The talkback of a zone ("" tb_src) is its M718P Paging Router flow (wbs-paging-zone-<n>): its pages, else its key
+//!   on the intercom, COMS ZONE<n> (wbs-coms-zone<n>), passed through. The zone hears
 //!   it, with the programme dipped, while TALK is held or while the key carries a voice (−50 dBFS, held 0.5 s).
 //!
 //! The Tap keeps the settings in venues.json beside the log.

@@ -105,9 +105,19 @@ pub fn key_flow(k: usize) -> String {
     format!("wbs-coms-zone{}", k + 1)
 }
 
-/// Gives the talkback that zone `k` hears: the picked one, else its intercom key. Why: the worker opens this flow.
+/// Gives the flow of zone `k` from the M718P Paging Router: wbs-paging-zone-<n>. It carries the zone's pages, and the
+/// zone's intercom key while no page plays.
+///
+/// Why: the paging router feeds each zone's talkback (DSP Modules Audit 2026-12-13, 2026|59, XTM.WBSps.ca#122); the
+/// TALK dip of the zone is then the programme's ducking under a page.
+pub fn page_flow(k: usize) -> String {
+    format!("wbs-paging-zone-{}", k + 1)
+}
+
+/// Gives the talkback that zone `k` hears: the picked one, else the paging router's zone flow (pages, else its
+/// intercom key). Why: the worker opens this flow.
 pub fn tb_of(k: usize, tb_src: &str) -> String {
-    if tb_src.is_empty() { key_flow(k) } else { tb_src.to_string() }
+    if tb_src.is_empty() { page_flow(k) } else { tb_src.to_string() }
 }
 
 /// The level over which the intercom key is heard (−50 dBFS). Why: below it, the line is only noise.

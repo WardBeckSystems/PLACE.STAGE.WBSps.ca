@@ -137,7 +137,7 @@ mod tests {
         let v = crate::Venue::Gathering;
         crate::lock(crate::place(v)).zones[0].src = crate::zones::MIX.into();
         let h = super::hop("wbs-gathering-zone-1").expect("a zone has a path");
-        assert_eq!(h.inputs, vec![Input::Flow("wbs-gathering-mix".into()), Input::Flow("wbs-coms-zone1".into())]);
+        assert_eq!(h.inputs, vec![Input::Flow("wbs-gathering-mix".into()), Input::Flow("wbs-paging-zone-1".into())]);
         assert!(super::hop("wbs-gathering-zone-99").is_none());
         // The mix with no live position waits for one: idle.
         assert!(super::hop("wbs-gathering-mix").is_some_and(|h| h.idle || !h.inputs.is_empty()));
