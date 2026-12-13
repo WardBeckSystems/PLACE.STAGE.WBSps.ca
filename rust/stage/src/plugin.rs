@@ -79,12 +79,14 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     }
     let what = if on.is_empty() { "no position live".to_string() } else { on.join(", ") };
     let x = &st["masters"][m];
-    Some(h.step(format!(
+    let h = h.step(format!(
         "M456 STAGE: {what}, panned to {} at M477 MASTER {} {:+.1} dB",
         x["format"].as_str().unwrap_or("2.0"),
         m + 1,
         x["master_db"].as_f64().unwrap_or(0.0)
-    )))
+    ));
+    // No position live: the master waits for one by design (idle on the signal map, XTM #25).
+    Some(if on.is_empty() { h.idle() } else { h })
 }
 
 /// Gives the STAGE's parameters for the registry (wbs_plugin::params: IS-07, IS-12, the API card, LOGIC).
