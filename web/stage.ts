@@ -16,9 +16,10 @@ import { onState } from '../../src/state/statebase';
 import { refill } from '../../src/modules/masking-tape';
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { inputOf, setInput, shareInputs } from '../../src/modules/venue/inputs';
+import { tapBase } from '../../src/core/tap-base';
 
 /** The Tap's address. */
-const DAEMON = 'http://localhost:8467';
+const DAEMON = tapBase();
 
 /** One position, as GET /api/stage gives it. */
 export interface Pos { n: number; flow: string; label: string; x: number; y: number; /** PICK: −1 down … +1 up. */ z?: number; level_db: number; on: boolean; dbfs: number[] }

@@ -30,9 +30,10 @@ import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
 import { ELMA_KNOB } from '../../src/modules/elma-knob';
 import { wink } from '../../src/modules/wink';
 import { onPlacement } from '../../src/modules/venue/current';
+import { tapBase } from '../../src/core/tap-base';
 
 /** The Tap's address. */
-const DAEMON = 'http://localhost:8467';
+const DAEMON = tapBase();
 /** The key of the picked placement in localStorage. */
 const PLACE_KEY = 'xtm.placement.v1';
 /** The key of the zone names, for the ZONE keys of the intercom (COMS.WBSps.ca web/index.ts zoneName). */
