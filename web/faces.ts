@@ -42,8 +42,8 @@ const cx = STRIP / 2;
 /** The panel of the M456B POSITION. */
 const positionPanel: Panel = {
   w: STRIP, top: 128, bottom: 8, items: [
-    { kind: 'html', key: 'name', at: [cx, 121], w: 34 },
-    { kind: 'html', key: 'in', at: [cx, 110], w: 34 },
+    { kind: 'html', key: 'name', at: [cx, 121], w: 38 },
+    { kind: 'html', key: 'in', at: [cx, 110], w: 38 },
     { kind: 'push', key: 'prev', label: 'the position before', at: [cx - 9, 96], d: 7, colour: 'black' },
     { kind: 'text', at: [cx - 9, 89.5], s: 'BACK', size: 2.1 },
     { kind: 'push', key: 'next', label: 'the next position', at: [cx + 9, 96], d: 7, colour: 'black' },
