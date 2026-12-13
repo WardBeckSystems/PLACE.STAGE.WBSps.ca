@@ -13,7 +13,7 @@
  * - Its square VU.
  * - The five keys MIX · MST · M1 · M2 · SUB. Press SUB again for the next sub group (1 … 8).
  * - MUTE · DIM · MONO, and TALK (held; it is also lit while the intercom key ZONE<n> of the zone carries a voice).
- * - DIM LEVEL (−40 … −3 dB), in the space to the left of MUTE · DIM · MONO · TALK.
+ * - DIM LEVEL (−40 … −3 dB), at the right of MUTE · DIM · MONO · TALK; their names are between the keys and the knob.
  * - LEVEL.
  *
  * The keys are at the right edge, each with its name on its left (user, 2026-12-12: "on the right with text on the
@@ -81,6 +81,9 @@ function m495(z: Zone, online: boolean): string {
   // Tall wink keys, each with its name on the panel to its left (user, 2026-12-10: "these need their input labels on
   // the left of the buttons", "the buttons need to be tall", "not wide").
   const row = (silk: string, key: string) => `<span class="mf-silk">${silk}</span>${online ? key.replace(' disabled', '') : key}`;
+  // MUTE · DIM · MONO · TALK: each name on the panel to the right of its key (user, 2026-12-12: "text on the right
+  // side of the button"). DIM LVL stays at the far right (user, 2026-12-12: "other side").
+  const rowR = (silk: string, key: string) => `${online ? key.replace(' disabled', '') : key}<span class="mf-silk">${silk}</span>`;
   const keys = KEYS.map(([l, t, on]) =>
     row(l === 'SUB' && on(z) ? `SUB ${SUB.exec(z.src)![1]}` : l, wink(`data-ls-src="${l}" data-ls-zone="${z.n}"`, on(z), `${l}: ${t}`, 'green'))).join('');
   const other = !KEYS.some(([, , on]) => on(z)) && z.src ? `<span class="ls-other" title="${esc(z.label || z.src)}">${dotName(z.label || z.src, 8, '', 'red')}</span>` : '';
@@ -96,10 +99,10 @@ function m495(z: Zone, online: boolean): string {
         <div class="ls-dim"><div class="wr-pan ls-dim-knob" style="--rot:${dimRot(z.dim_db ?? -20)}deg">${ELMA_KNOB}
           <input type="range" class="wr-mix-pan" data-ls-dim="${z.n}" min="${DIM[0]}" max="${DIM[1]}" step="1" value="${z.dim_db ?? -20}" aria-label="${esc(`${z.name} DIM level`)}" title="${esc(`DIM LEVEL ${fmt(z.dim_db ?? -20)}: how much quieter DIM makes it (double-click: −20 dB)`)}"${online ? '' : ' disabled'}></div>
           <span class="mf-lbl">DIM LVL</span></div>
-        ${row('MUTE', wink(`data-ls-k="mute" data-ls-zone="${z.n}"`, z.mute, 'MUTE (the relay; its LED lit)', true))}
-        ${row('DIM', wink(`data-ls-k="dim" data-ls-zone="${z.n}"`, z.dim, `DIM ${fmt(z.dim_db ?? -20)}`))}
-        ${row('MONO', wink(`data-ls-k="mono" data-ls-zone="${z.n}"`, z.mono, 'MONO'))}
-        ${row('TALK', wink(`data-ls-talk="${z.n}"`, z.talk || !!z.keyed, `TALK (held): ${tb} to these loudspeakers, the programme dipped 15 dB`, true))}
+        ${rowR('MUTE', wink(`data-ls-k="mute" data-ls-zone="${z.n}"`, z.mute, 'MUTE (the relay; its LED lit)', true))}
+        ${rowR('DIM', wink(`data-ls-k="dim" data-ls-zone="${z.n}"`, z.dim, `DIM ${fmt(z.dim_db ?? -20)}`))}
+        ${rowR('MONO', wink(`data-ls-k="mono" data-ls-zone="${z.n}"`, z.mono, 'MONO'))}
+        ${rowR('TALK', wink(`data-ls-talk="${z.n}"`, z.talk || !!z.keyed, `TALK (held): ${tb} to these loudspeakers, the programme dipped 15 dB`, true))}
       </div>
       <div class="wr-pan ls-level" style="--rot:${rot(z.level_db)}deg">${ELMA_KNOB}
         <input type="range" class="wr-mix-pan" data-ls-level="${z.n}" min="${LEVEL[0]}" max="${LEVEL[1]}" step="0.5" value="${z.level_db}" aria-label="${esc(`${z.name} level`)}" title="${esc(`LEVEL ${fmt(z.level_db)} (double-click: 0 dB)`)}"${online ? '' : ' disabled'}></div>
