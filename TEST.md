@@ -1,36 +1,43 @@
 # Test: STAGE
 
-A 3D set of sixteen positions: where a position stands is its pan, how tall it stands how loud.
+## Automated test
 
-## Automated
-
-From the XTM ([XTM.WBSps.ca](https://github.com/WardBeckSystems/XTM.WBSps.ca), where this repo is a submodule):
+Run this command in the XTM ([XTM.WBSps.ca](https://github.com/WardBeckSystems/XTM.WBSps.ca)):
 
 ```sh
 node tools/module-test.mjs PLACE.STAGE.WBSps.ca
 ```
 
-It runs what [test/module-test.json](test/module-test.json) lists:
+The command uses [test/module-test.json](test/module-test.json). It checks these items:
 
-- links: every link in this repo's Markdown and HTML resolves, files tracked by git, `#anchors` on their headings
-- rust: `cargo test` of `wbs-stage`, `wbs-venues` in the Audio Tap's checkout
-- browser: the XTM built and opened headless, PLACEMENT → STAGE pressed: at least 3 modules; M456, M456B, M477 shown; no part spilling out of a module, no script error
-- api (when the Tap answers on :8467, GET only): `/api/stage` answers 200 JSON with the listed keys
+| Check | What it checks |
+|---|---|
+| Links | Each link in the Markdown and HTML of this repo resolves. The files are tracked by git. The `#anchors` are on their headings. |
+| `cargo test -p wbs-stage` | The devices list (16 positions, 3 masters). The pan keeps the power. Where a position stands is where it sounds. The level (flat = OFF, max. +10 dB). A position cannot take a stage mix. The sixteen marks are different. Each parameter reads a value and its body parses. |
+| `cargo test -p wbs-venues` | Each pan of each place keeps the power. Where a position stands is where it sounds. The delays, the distance gains and the room sends. The picked fields. The sixteen marks of each place. `flow#n`. The delay line. The zones of each place. The reverb rings and dies. |
+| The XTM, headless, on PLACEMENT → STAGE | At least 3 modules: M456, M456B and M477. No part outside a module. No script error. |
+| `GET /api/stage` (only when the Tap answers on :8467) | The keys `positions`, `masters`, `formats` |
 
-Exit 0: every part passed or was skipped. A failure says why under the summary table; the screenshot is in the scratch folder.
+Exit 0: each part passed or was skipped. A failure gives the reason under the summary table. The screenshot is in
+the scratch folder. Add `--external` to check the outside links too.
 
-## By hand
+## Test by hand
 
 Start the Audio Tap (`http://localhost:8467`) and open the XTM.
 
-1. Open PLACEMENT → STAGE. The rack shows the place (M456, eight wide), the POSITION picked (M456B) and the MASTER (M477).
-2. Click a column: the M456B shows its name and source; BACK / NEXT step through the sixteen positions.
-3. Drag the column across the floor: its pan follows (watch the M477 VU and the meters as it moves).
-4. Drag its top (or turn the wheel over it): flat is OFF, taller is louder, up to +10 dB.
-5. M477 FORMAT 2.0 / 4.0 / 5.1: the mix changes width; the VU and MASTER LEVEL follow.
-6. The Tap engine here also mixes every other place (`wbs-venues`): open ARENA and check it mixes the same way.
+1. Open PLACEMENT → STAGE. Make sure that the rack shows the M456 (eight wide), the M456B and three M477.
+2. Click a column. Make sure that the M456B shows its name and source. Push BACK / NEXT to step through the sixteen
+   positions.
+3. Drag a column across the floor. Make sure that its pan follows (watch the M477 VU and the meters).
+4. Drag its top (or turn the wheel over it). Make sure that flat is OFF and taller is louder, max. +10 dB.
+5. Push FORMAT 2.0 / 4.0 / 5.1 on an M477. Make sure that the mix changes its width, and the VU follows.
+6. Open ARENA. Make sure that it mixes in the same way (`wbs-venues`).
+7. Open MONITORING → LOUDSPEAKERS. Make sure that each zone of the place shows one M495. Hold TALK and make sure that
+   the key is lit.
+
+Last test by hand: no record in this repository.
 
 ## Links
 
-[.github/workflows/links.yml](.github/workflows/links.yml) checks every Markdown link on each push, pull request and weekly
-(two at a time; a 429 counts as fine). Outside links from here: add `--external` to the command above.
+[.github/workflows/links.yml](.github/workflows/links.yml) checks each Markdown link on each push, each pull request
+and each week (two at a time; a 429 counts as a pass).

@@ -1,23 +1,144 @@
-# PLACE.STAGE.WBSps.ca
+# PLACE.STAGE: the STAGE, the places and their PA zones
 
-The **STAGE** of the Ward-Beck XTM (the footer's PLACEMENT drop-up): a 3D set with sixteen positions, the M456 Dual
-Mixdown's job done as a picture. Where a position stands is its pan (across = left … right, depth = front …
-surround), how tall it stands is how loud (flat = OFF … +10 dB). The rack: the STAGE (M456, eight wide), the
-POSITION picked (M456B) and three M477 masters; one mix, `wbs-stage-mix`, 2.0 / 4.0 / 5.1.
+PLACE.STAGE.WBSps.ca holds the **STAGE** of the Ward-Beck XTM and the Tap engine of the other places.
 
-## Layout
+- The STAGE is a 3D set with sixteen positions. It does the job of the M456 Dual Mixdown as a picture.
+- Where a position stands is its pan: across = left … right, depth = front … surround.
+- How tall a position stands is its level: flat = OFF … +10 dB.
+- The XTM shows the STAGE under **PLACEMENT → STAGE**, and the PA zones under **MONITORING → LOUDSPEAKERS**.
+- The Ward-Beck Audio Tap runs the engines: crate `wbs-stage` (`/api/stage`) and crate `wbs-venues` (one path for
+  each place).
+- The user asked for it (user, 2026-12-06: "a STAGE that is a 3D SET that has a BUNCH OF POSITIONS ON IT … the 3d
+  space is where and how the mix is panned and how tall it is is how loud it is").
 
-The face and the engine go together, one repo:
+## The STAGE rack
 
-| | |
+| Module | What it does |
 |---|---|
-| `web/` | the STAGE's face, mounted in [XTM.WBSps.ca](https://github.com/WardBeckSystems/XTM.WBSps.ca) as `PLACE.STAGE.WBSps.ca/` |
-| `rust/stage/` | the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) plugin for the STAGE (crate `wbs-stage`, `/api/stage`) |
-| `rust/venues/` | the Tap plugin for the places mixed like it (crate `wbs-venues`, `/api/arena`, `/api/stadium`, `/api/studio`, `/api/gathering`, `/api/audience`, `/api/concerthall`, `/api/openfield`; the SPORTS `/api/bobsleigh`, `/api/tennis`, `/api/pingpong`, `/api/hockey`, `/api/boxing`, `/api/swimming`; the picked places `/api/sports`, `/api/places`, whose field the XTM sends on pick): their faces are [Arena](https://github.com/WardBeckSystems/PLACE.ARENA.WBSps.ca), [Stadium](https://github.com/WardBeckSystems/PLACE.STADIUM.WBSps.ca), [Studio](https://github.com/WardBeckSystems/PLACE.STUDIO.WBSps.ca), [Gathering](https://github.com/WardBeckSystems/PLACE.GATHERING.WBSps.ca), [StudioAudience](https://github.com/WardBeckSystems/PLACE.STUDIOAUDIENCE.WBSps.ca), [ConcertHall](https://github.com/WardBeckSystems/PLACE.CONCERTHALL.WBSps.ca) [OpenField](https://github.com/WardBeckSystems/PLACE.OPENFIELD.WBSps.ca), and the sports [Bobsleigh](https://github.com/WardBeckSystems/PLACE.BOBSLEIGH.WBSps.ca), [Tennis](https://github.com/WardBeckSystems/PLACE.TENNIS.WBSps.ca), [PingPong](https://github.com/WardBeckSystems/PLACE.PINGPONG.WBSps.ca), [Hockey](https://github.com/WardBeckSystems/PLACE.HOCKEY.WBSps.ca), [Boxing](https://github.com/WardBeckSystems/PLACE.BOXING.WBSps.ca) [Swimming](https://github.com/WardBeckSystems/PLACE.SWIMMING.WBSps.ca), and the picked [Sports](https://github.com/WardBeckSystems/PLACE.SPORTS.WBSps.ca) and [Places](https://github.com/WardBeckSystems/PLACE.PLACES.WBSps.ca) |
+| **M456 STAGE** | Eight modules wide. The set fills the face: the floor, a riser, a backdrop, the speakers of the format and a column for each position. |
+| **M456B POSITION** | The position picked on the set. |
+| **M477 RETURN 1 … 3** | Each is its own mix of the stage: `wbs-stage-mix`, `wbs-stage-mix-2`, `wbs-stage-mix-3`, 2.0 / 4.0 / 5.1. |
 
-Both crates are mounted in the Tap as `modules/PLACE.STAGE.WBSps.ca/` and built in its workspace (they plug into the Tap's
-`plugin/` contract).
+### Controls
 
-Test procedure and link check: [TEST.md](TEST.md).
+On the set (M456):
 
-Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
+| Control | What it does |
+|---|---|
+| Drag a column | Moves it on the floor (its pan). |
+| Drag the top of a column, or turn the wheel over it | Changes its height (its level, −60 dB = OFF … +10 dB). |
+| Shift-drag (or Shift + wheel) | Pulls the column up off its mark or down: its PICK (z, −1 … +1). |
+| Click a column | Picks it. The M456B shows it. |
+
+A column is green while it plays, the theme's legend colour while assigned and quiet, a ring while it has no source,
+and grey while OFF. The picked position has a yellow ring.
+
+M456B POSITION:
+
+| Control | What it does |
+|---|---|
+| Name | Yellow screen: the name of the position (8 characters). Click it to type a name. Ctrl+← / → goes to the neighbour positions. |
+| Input | Red selector: the MXL flow of the position. Each flow except the stage's own mixes. |
+| BACK / NEXT | Steps through the sixteen positions. |
+| LEVEL | The height of the position (−60 dB = OFF … +10 dB). |
+| PAN / PUSH / PICK | The x, the depth and the height of the position (the three knobs of the M470F). |
+| Signal lamp | Green while the position has signal over −50 dBFS. |
+| ON | Turns the position on and off. OFF: it stands, but it is not heard. |
+
+M477 RETURN:
+
+| Control | What it does |
+|---|---|
+| VU | The level of the mix (0 VU = −20 dBFS). |
+| FORMAT 2.0 / 4.0 / 5.1 | The width of the mix. |
+| RETURN LEVEL | The level of the mix (−60 dB = OFF … +10 dB). |
+| Click the module | The set shows the speakers of this return. |
+
+Without the Tap, the rack is dim and nothing moves.
+
+## The places
+
+Crate `wbs-venues` mixes each other place in the same way: sixteen positions, one M477 master, a mix
+`wbs-<place>-mix`, and up to 16 PA zones. Each place has its own meaning of the floor (`rust/venues/src/pan.rs`).
+The faces of the places are in their own repositories:
+
+- Places: [Arena](https://github.com/WardBeckSystems/PLACE.ARENA.WBSps.ca), [Stadium](https://github.com/WardBeckSystems/PLACE.STADIUM.WBSps.ca), [Studio](https://github.com/WardBeckSystems/PLACE.STUDIO.WBSps.ca), [Gathering](https://github.com/WardBeckSystems/PLACE.GATHERING.WBSps.ca), [StudioAudience](https://github.com/WardBeckSystems/PLACE.STUDIOAUDIENCE.WBSps.ca), [ConcertHall](https://github.com/WardBeckSystems/PLACE.CONCERTHALL.WBSps.ca), [OpenField](https://github.com/WardBeckSystems/PLACE.OPENFIELD.WBSps.ca).
+- Sports: [Bobsleigh](https://github.com/WardBeckSystems/PLACE.BOBSLEIGH.WBSps.ca), [Tennis](https://github.com/WardBeckSystems/PLACE.TENNIS.WBSps.ca), [PingPong](https://github.com/WardBeckSystems/PLACE.PINGPONG.WBSps.ca), [Hockey](https://github.com/WardBeckSystems/PLACE.HOCKEY.WBSps.ca), [Boxing](https://github.com/WardBeckSystems/PLACE.BOXING.WBSps.ca), [Swimming](https://github.com/WardBeckSystems/PLACE.SWIMMING.WBSps.ca).
+- Picked places (the XTM sends the picked field): [Sports](https://github.com/WardBeckSystems/PLACE.SPORTS.WBSps.ca), [Places](https://github.com/WardBeckSystems/PLACE.PLACES.WBSps.ca).
+
+## LOUDSPEAKERS: the PA zones
+
+Each zone of the picked place is one M495 Stereo Monitor Module (`web/loudspeakers.ts`), in racks of ten:
+
+| Control | What it does |
+|---|---|
+| Name | Yellow screen: the name of the zone (8 characters). Click it to type a name. |
+| VU | The level that leaves for the loudspeakers (`wbs-<place>-zone-<n>`). |
+| MIX · MST · M1 · M2 · SUB | The source: the place's mix, the console's master, master 1, master 2, or a sub group (press SUB again: the next, 1 … 8). |
+| DIM LVL | How much quieter DIM makes the zone (−40 … −3 dB; double-click: −20 dB). |
+| MUTE · DIM · MONO | The relays of the zone. |
+| TALK | Held: the talkback goes to the zone, with the programme dipped 15 dB. It is also lit while the intercom key ZONE<n> carries a voice. |
+| LEVEL | The return level of the zone (−60 dB = OFF … +10 dB; double-click: 0 dB). |
+
+## API
+
+```
+GET  /api/stage   {positions: [{n, flow, label, x, y, z, level_db, on, dbfs}] ×16,
+                   masters: [{n, format, master_db, channels, out_flow, out_label, out_dbfs}] ×3,
+                   error, level_range, formats}
+POST /api/stage   {"n": 1…16, "flow"?, "x"?: −1…1, "y"?: 0…1, "z"?: −1…1, "level_db"?, "on"?}
+POST /api/stage   {"master": 1…3, "format"?: "2.0" | "4.0" | "5.1", "master_db"?}
+```
+
+```
+GET  /api/<place> {venue, pick, positions: [{n, flow, label, x, y, z, level_db, on, dbfs, delay_ms}] ×16,
+                   master: {format, master_db, channels, out_flow, out_label, out_dbfs},
+                   zones: [...], zones_max, subs, error, level_range, formats, y_range}
+POST /api/<place> {"n": 1…16, ...} | {"master": 1, ...} | {"zone": 1…16, ...} | {"zone_add": name?} | {"zone_remove": n}
+POST /api/sports | /api/places  {"pick": {key, name, half: [w, d], near, room, hall, late, home: [[x, y]] ×16}}
+```
+
+`<place>` is one of `arena`, `stadium`, `studio`, `gathering`, `audience`, `concerthall`, `openfield`, `bobsleigh`,
+`tennis`, `pingpong`, `hockey`, `boxing`, `swimming`, `sports`, `places`. The crate docs (`rust/venues/src/lib.rs`)
+give each field.
+
+- A position cannot take a stage or place mix (a loop). A zone cannot take a zone.
+- A position source can be one channel of a flow: `flow#n` (n from 1).
+- The Tap keeps the settings in `stage.json` and `venues.json` beside its log.
+- The parameters `stage/<n>/…` and `stage/master/<n>/…` give the STAGE to IS-07, IS-12, the API card and LOGIC.
+
+## Files
+
+| File | Job |
+|---|---|
+| `rust/stage/src/lib.rs` | The STAGE's state, `GET`/`POST /api/stage`, the devices list and the start |
+| `rust/stage/src/pan.rs` | The level, the width of a format, the pan and the sixteen home marks |
+| `rust/stage/src/mix.rs` | The worker thread: the positions in, the three mixes out |
+| `rust/stage/src/store.rs` | The settings in `stage.json` |
+| `rust/stage/src/plugin.rs` | The plugin for the Tap host: the route, the signal path and the parameters |
+| `rust/stage/build.rs` | Writes the plugin's endpoint catalogue |
+| `rust/venues/src/lib.rs` | The state of the places, `GET`/`POST /api/<place>`, the picks, the zones' API and the start |
+| `rust/venues/src/venue.rs` | The places, their size and sound, and the picked fields |
+| `rust/venues/src/pan.rs` | The pan of each place, the delay, the distance gain and the room send |
+| `rust/venues/src/marks.rs` | The sixteen home marks of each place |
+| `rust/venues/src/zones.rs` | The PA zones: their state, flows, names and first places |
+| `rust/venues/src/room.rs` | The reverb of the rooms and the hall |
+| `rust/venues/src/mix.rs` | The worker thread of each place: positions, delay, room, mix and zones |
+| `rust/venues/src/store.rs` | The settings in `venues.json` |
+| `rust/venues/src/plugin.rs` | The plugin for the Tap host: one route for each place, the devices and the signal path |
+| `rust/venues/build.rs` | The build step of the plugin |
+| `web/index.ts` | The face of the STAGE rack and its events |
+| `web/faces.ts` | The markup of the M456, M456B and M477 modules |
+| `web/set.ts` | The set on its canvas: the drawing and the drags |
+| `web/stage.ts` | The face's state: the poll of `GET /api/stage`, the `POST`s and the position names |
+| `web/loudspeakers.ts` | The LOUDSPEAKERS view: one M495 for each PA zone |
+| `web/stage.css` | The face's styles |
+| `test/module-test.json` | The checks for `tools/module-test.mjs` (see [TEST.md](TEST.md)) |
+
+The face imports shared parts only through the XTM shell (`src/modules/*`, `src/views/xtm/lib/*`). The Elma knob
+comes from `src/modules/elma-knob.ts`, and the wink key from `src/modules/wink.ts`. Both crates are mounted in the
+Tap as `modules/PLACE.STAGE.WBSps.ca/` and depend only on the shell libraries.
+
+## Licence
+
+Licensed under the Apache License 2.0 (see LICENSE and NOTICE). © 2016 Tony Kuzub, contributor and maintainer.

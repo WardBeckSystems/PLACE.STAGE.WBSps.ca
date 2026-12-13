@@ -5,12 +5,20 @@
 //! "subs can be zone sources", "call it 16 zones", "we should have a monitor controller for each zone", "the zones needs
 //! M495 monitor modules", "a zone can recieve any of the 8 sub groups", "and has a talk back input").
 //!
-//! A place's PA is a matrix: a few inputs (the console's buses) out to many zones. Each zone is an M477 RETURN on the
-//! XTM, now its M495 monitor controller: what leaves that zone's speakers, with MUTE, DIM (−20 dB) and MONO. It takes one source: any flow (M1 = `wbs-faders-master#1`, M2 = `#2`, both
-//! = `wbs-faders-master`, a SUB `wbs-faders-s<n>`, an AUX `wbs-faders-a<n>`, anything else on the MXL), one channel of
-//! it as `flow#n`, or `mix`: the place's own mix of its sixteen positions. Its RETURN LEVEL on a 10 ms ramp, written to
-//! its own flow `wbs-<place>-zone-<n>`. Its TALKBACK: a second source (a mic, an intercom line), heard in the zone
-//! while TALK is held, the programme dipped under it (TALK_DIP_DB). It stands on the place's floor where it starts (its home mark) until moved.
+//!
+//! The PA of a place is a matrix: a few inputs (the console's buses) out to many zones. Each zone was an M477 RETURN
+//! on the XTM. Now it is an M495 monitor controller: what leaves the speakers of that zone, with MUTE, DIM (−20 dB)
+//! and MONO.
+//! - Source: one flow (M1 = `wbs-faders-master#1`, M2 = `#2`, both = `wbs-faders-master`, a SUB `wbs-faders-s<n>`, an
+//!   AUX `wbs-faders-a<n>`, any other MXL flow), one channel of a flow as `flow#n`, or `mix`: the place's own mix of
+//!   its sixteen positions.
+//! - RETURN LEVEL: on a 10 ms ramp. The zone writes its own flow `wbs-<place>-zone-<n>`.
+//! - TALKBACK: a second source (a mic, an intercom line). The zone hears it while TALK is held, with the programme
+//!   dipped under it (TALK_DIP_DB).
+//! - Place: the zone stands on the floor of the place on its home mark until the user moves it.
+//!
+//! Why a separate file: the zones are their own part of the place, with their own state and flows. lib.rs (the
+//! state, the API), mix.rs (the audio) and store.rs use it.
 
 use std::sync::Arc;
 use wbs_mxl::{engine, MxlFlow};
@@ -20,77 +28,87 @@ use crate::Venue;
 
 /// The most zones a place has.
 pub const ZONES_MAX: usize = 16;
-/// DIM: this much quieter, until the zone's DIM LEVEL says otherwise (user, 2026-12-12: "Dim needs a dim level as well").
+/// The default DIM, in dB. The DIM LEVEL of the zone changes it (user, 2026-12-12: "Dim needs a dim level as well").
 pub const DIM_DB: f64 = -20.0;
-/// How far DIM LEVEL turns: a little quieter … almost off.
+/// The range of DIM LEVEL, in dB: a little quieter … almost off. Why: the API clamps dim_db to it.
 pub const DIM_RANGE: [f64; 2] = [-40.0, -3.0];
-/// The programme under TALK.
+/// The dip of the programme under TALK, in dB. Why: the talkback must be clear over the programme.
 pub const TALK_DIP_DB: f64 = -15.0;
-/// The console's eight sub groups, any of them a zone's source.
+/// Gives the flow of the console's sub group `n` (1 … 8). Why: a zone can take any of the eight sub groups.
 pub fn sub_flow(n: usize) -> String {
     format!("wbs-faders-s{n}")
 }
-/// A new zone's source: the console's master, M1 and M2 both.
+/// The source of a new zone: the console's master, M1 and M2. Why: a new zone plays the programme at once.
 pub const SRC0: &str = "wbs-faders-master";
-/// The place's own mix as a zone's source.
+/// The source text for the place's own mix. Why: a zone takes the mix by this name, not by its flow id.
 pub const MIX: &str = "mix";
 
+/// One zone of the PA: its name, its place, its sources, its controls, its live gains and its output flow.
+///
+/// Why: the API, the worker and the store share this state.
 pub struct Zone {
     pub name: String,
     pub x: f64,
     pub y: f64,
     pub src: String,
-    /// what the source calls itself (its flow's label), "" until opened
+    /// The label of the source flow ("" until the flow is open).
     pub label: String,
     pub level_db: f64,
     pub mute: bool,
     pub dim: bool,
-    /// how much quieter DIM makes it, dB
+    /// How much quieter DIM makes the zone, in dB.
     pub dim_db: f64,
     pub mono: bool,
-    /// TALKBACK: its source and whether TALK is held
+    /// TALKBACK: its source. `talk`: TALK is held.
     pub tb_src: String,
     pub tb_label: String,
     pub talk: bool,
     pub g: f64,
     pub tg: f64,
-    /// samples the intercom key stays heard after it goes quiet
+    /// The samples for which the intercom key stays heard after it goes quiet.
     pub hold: usize,
     pub peak: Vec<f32>,
     pub out: Option<Arc<MxlFlow>>,
 }
 
 impl Zone {
+    /// Makes a zone named `name` at (x, y), with the console's master as its source. Why: new and restored zones.
     pub fn new(name: &str, (x, y): (f64, f64)) -> Zone {
         Zone { name: name.into(), x, y, src: SRC0.into(), label: String::new(), level_db: 0.0, mute: false, dim: false, dim_db: DIM_DB, mono: false, tb_src: String::new(), tb_label: String::new(), talk: false, g: 0.0, tg: 0.0, hold: 0, peak: Vec::new(), out: None }
     }
 }
 
-/// Zone `k`'s key on the intercom (user, 2026-12-10: "each outspeaker M495 needs a key on the intercom"): COMS's
-/// ZONE<n> destination, its flow wbs-coms-zone<n>; a zone's talkback when none other is picked ("" = its key).
+/// Gives the flow of zone `k`'s key on the intercom: wbs-coms-zone<n>, the ZONE<n> destination of COMS.
+///
+/// Why: each M495 has a key on the intercom (user, 2026-12-10: "each outspeaker M495 needs a key on the intercom").
+/// It is the talkback of the zone when no other talkback is picked ("" = its key).
 pub fn key_flow(k: usize) -> String {
     format!("wbs-coms-zone{}", k + 1)
 }
 
-/// the talkback zone `k` hears: the one picked, else its intercom key
+/// Gives the talkback that zone `k` hears: the picked one, else its intercom key. Why: the worker opens this flow.
 pub fn tb_of(k: usize, tb_src: &str) -> String {
     if tb_src.is_empty() { key_flow(k) } else { tb_src.to_string() }
 }
 
-/// the intercom key heard: louder than this (−50 dBFS) …
+/// The level over which the intercom key is heard (−50 dBFS). Why: below it, the line is only noise.
 pub const KEYED: f64 = 0.003_162;
-/// … and held this long after (0.5 s)
+/// The time the key stays heard after it goes quiet, in samples (0.5 s). Why: short gaps in a voice must not cut it.
 pub const KEY_HOLD: usize = 24_000;
 
+/// Gives the flow id of zone `k` of place `v`: wbs-<place>-zone-<n>. Why: the router finds each zone by it.
 pub fn out_id(v: Venue, k: usize) -> String {
     format!("wbs-{}-zone-{}", v.key(), k + 1)
 }
 
+/// Gives the label of a zone's flow: "M477 <PLACE> <ZONE>". Why: the router and the meters show it.
 pub fn out_label(v: Venue, z: &Zone) -> String {
     format!("M477 {} {}", v.name(), z.name)
 }
 
-/// Zone `k`'s flow, `ch` channels wide (made again when the width changes).
+/// Gives the flow of zone `k`, `ch` channels wide. It makes the flow again when the width changes.
+///
+/// Why: the source of a zone can change its width. The router must always find the flow.
 pub fn ensure(v: Venue, k: usize, z: &mut Zone, ch: usize) -> Arc<MxlFlow> {
     if let Some(f) = &z.out {
         if f.channel_count == ch {
@@ -106,7 +124,7 @@ pub fn ensure(v: Venue, k: usize, z: &mut Zone, ch: usize) -> Arc<MxlFlow> {
     f
 }
 
-/// A zone's flow taken away (the zone removed, or made again wider).
+/// Removes the flow of a zone. Why: a removed zone, or a zone that changes its width, must free its flow.
 pub fn drop_out(z: &mut Zone) {
     if let Some(f) = z.out.take() {
         wbs_mxl::unregister_flow(&f.flow_id);
@@ -114,8 +132,11 @@ pub fn drop_out(z: &mut Zone) {
     }
 }
 
-/// A zone's name, eight characters: the M495's yellow name is eight across, the module's width (user, 2026-12-12:
-/// "8 char = width of the module always"). The old long names (kept by a place saved before) shortened the same way.
+/// Gives the name of a zone in eight characters, in capitals. It shortens the old long names (from a place saved
+/// before) in the same way.
+///
+/// Why: the yellow name of the M495 is eight characters, the width of the module (user, 2026-12-12: "8 char = width
+/// of the module always").
 pub fn name8(n: &str) -> String {
     let n = n.trim().to_uppercase();
     let n = match n.as_str() {
@@ -126,10 +147,13 @@ pub fn name8(n: &str) -> String {
     n.chars().take(8).collect()
 }
 
-/// Where each place's zones start: (name, home mark). Across is −1 … +1, into the place its own y range (clamped).
+/// Gives the first zones of each place: (name, home mark). Across is −1 … +1. The depth is the y range of the
+/// place (clamped).
+///
+/// Why: each place starts with the zones that a real PA of its kind has.
 pub fn zones0(v: Venue) -> Vec<(String, (f64, f64))> {
     let ring = |n: usize, count: usize, r: f64| {
-        // half a step round: the corners between the sides (the CONCOURSE / PRESS / N / S marks stand on the sides)
+        // Half a step around: the corners between the sides. The CONCOURSE / PRESS / N / S marks stand on the sides.
         let a = (n as f64 + 0.5) / count as f64 * std::f64::consts::TAU;
         (r * a.sin(), r * a.cos())
     };
@@ -147,7 +171,7 @@ pub fn zones0(v: Venue) -> Vec<(String, (f64, f64))> {
             z
         }
         Venue::Stadium => {
-            // ten sections round the bowl, then the field and the rooms behind the stands: sixteen
+            // Ten sections around the bowl, then the field and the rooms behind the stands: sixteen.
             let mut z: Vec<(String, (f64, f64))> = (0..10).map(|n| (format!("SECT {}", n + 1), ring(n, 10, 0.9))).collect();
             z.extend(named(&[("FIELD", (0.0, 0.0)), ("CONC N", (0.0, 0.98)), ("CONC S", (0.0, -0.98)), ("SUITES", (0.98, 0.0)), ("PRESS", (-0.98, 0.0)), ("LOCKERS", (0.6, -0.6))]));
             z

@@ -1,49 +1,69 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * LOUDSPEAKERS (MONITORING drop-up): the place's PA zones, an M495 Stereo Monitor Module each (user, 2026-12-10:
- * "in a stadium you may have 30 zones", "call it 16 zones", "we should have a monitor controller for each zone", "a zone
- * can receive any of the 8 sub groups", "and has a talk back input", "each outspeaker M495 needs a key on the intercom").
+ * LOUDSPEAKERS (MONITORING drop-up): the PA zones of the place, one M495 Stereo Monitor Module each.
  *
- * The M495 (1975|8, MODULES.MONITORING.M495-Stereo-Monitor-Module): five interlocked stereo source keys, a stereo level,
- * MUTE with its LED, a talkback input on the left channel. Here, top to foot: the zone's name (yellow, yours), its square
- * VU, the five keys MIX · MST · M1 · M2 · SUB (SUB pressed again: the next sub group, 1 … 8), MUTE · DIM · MONO, TALK
- * (held; lit too while the zone's intercom key ZONE<n> carries a voice), LEVEL. The keys stand at the right edge,
- * each named to its left (user, 2026-12-12: "on the right with text on the left of the button"); the space left of
- * MUTE · DIM · MONO · TALK holds DIM LEVEL (−40 … −3 dB). The name is eight characters, the module's width.
+ * Why: the user asked for a monitor controller for each zone (user, 2026-12-10: "in a stadium you may have 30
+ * zones", "call it 16 zones", "we should have a monitor controller for each zone", "a zone can receive any of the 8
+ * sub groups", "and has a talk back input", "each outspeaker M495 needs a key on the intercom"). src/app.ts mounts
+ * this view.
  *
- * TAP: PLACE.STAGE.WBSps.ca/rust/venues zones.rs, /api/<place> {zone: n, …}; the placement on the map is the place.
+ * The M495 (1975|8, MODULES.MONITORING.M495-Stereo-Monitor-Module) has five interlocked stereo source keys, a stereo
+ * level, MUTE with its LED, and a talkback input on the left channel. Here, from top to bottom:
+ * - The name of the zone (yellow, the user's). Eight characters, the width of the module.
+ * - Its square VU.
+ * - The five keys MIX · MST · M1 · M2 · SUB. Press SUB again for the next sub group (1 … 8).
+ * - MUTE · DIM · MONO, and TALK (held; it is also lit while the intercom key ZONE<n> of the zone carries a voice).
+ * - DIM LEVEL (−40 … −3 dB), in the space to the left of MUTE · DIM · MONO · TALK.
+ * - LEVEL.
+ *
+ * The keys are at the right edge, each with its name on its left (user, 2026-12-12: "on the right with text on the
+ * left of the button").
+ *
+ * Tap: PLACE.STAGE.WBSps.ca/rust/venues zones.rs, /api/<place> {zone: n, …}. The placement on the map is the place.
+ * The face imports the Elma knob and the wink key through the XTM shell (src/modules/elma-knob.ts, src/modules/wink.ts).
  */
 
 import { ShownTimer, shownFrames } from '../../src/modules/visible-loop';
 import { squareVuSvg, moveDial, SQVU_DEFS } from '../../src/modules/square-vu';
 import { dotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
-import { ELMA_KNOB } from '../../WebRouter/src/ams81';
-import { wink } from '../../Faders.WBSps.ca/web/M470F';
+import { ELMA_KNOB } from '../../src/modules/elma-knob';
+import { wink } from '../../src/modules/wink';
 import { onPlacement } from '../../src/modules/venue/current';
 
+/** The Tap's address. */
 const DAEMON = 'http://localhost:8467';
+/** The key of the picked placement in localStorage. */
 const PLACE_KEY = 'xtm.placement.v1';
-/** the zone names, for the intercom's ZONE keys (COMS.WBSps.ca web/index.ts zoneName) */
+/** The key of the zone names, for the ZONE keys of the intercom (COMS.WBSps.ca web/index.ts zoneName). */
 const COMS_ZONES = 'xtm.coms.zones';
+/** The range of LEVEL, in dB. */
 const LEVEL: [number, number] = [-60, 10];
+/** The number of modules in one rack. */
 const RACK = 10;
 
+/** One zone, as GET /api/<place> gives it (zones[]). */
 export interface Zone {
   n: number; name: string; src: string; label: string; tb_src: string; tb_label: string; level_db: number;
   mute: boolean; dim: boolean; dim_db?: number; mono: boolean; talk: boolean; keyed?: boolean; key_flow?: string; out_flow: string; out_dbfs: number[];
 }
 
+/** Escapes text for HTML. Why: names and labels go into innerHTML. */
 const esc = (v: unknown): string => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+/** Gives the key of the picked place (default: stage). Why: the zones belong to the picked place. */
 const place = (): string => { try { return localStorage.getItem(PLACE_KEY) || 'stage'; } catch { return 'stage'; } };
+/** Gives the rotation of the LEVEL knob for a level, in degrees (−135 … +135). */
 const rot = (db: number) => ((Math.max(LEVEL[0], Math.min(LEVEL[1], db)) - LEVEL[0]) / (LEVEL[1] - LEVEL[0])) * 270 - 135;
-/** DIM LEVEL (user, 2026-12-12: "Dim needs a dim level as well"): how much quieter DIM makes the zone */
+/** The range of DIM LEVEL, in dB: how much quieter DIM makes the zone (user, 2026-12-12: "Dim needs a dim level as well"). */
 const DIM: [number, number] = [-40, -3];
+/** Gives the rotation of the DIM LEVEL knob, in degrees. */
 const dimRot = (db: number) => ((Math.max(DIM[0], Math.min(DIM[1], db)) - DIM[0]) / (DIM[1] - DIM[0])) * 270 - 135;
+/** Formats a level: "OFF" or "+1.5 dB". */
 const fmt = (db: number) => (db <= LEVEL[0] ? 'OFF' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`);
 
-/** the five source keys: what each takes */
+/** Matches a sub group flow, wbs-faders-s1 … s8. */
 const SUB = /^wbs-faders-s([1-8])$/;
+/** The five source keys: name, title, is it on, and the source that a press sets. */
 const KEYS: [string, string, (z: Zone) => boolean, (z: Zone) => string][] = [
   ['MIX', 'the place\'s own mix', (z) => z.src === 'mix', () => 'mix'],
   ['MST', 'the console\'s MASTER (M1 + M2)', (z) => z.src === 'wbs-faders-master', () => 'wbs-faders-master'],
@@ -55,9 +75,10 @@ const KEYS: [string, string, (z: Zone) => boolean, (z: Zone) => string][] = [
   }],
 ];
 
+/** Gives the M495 of zone `z`. `online`: the Tap answers. Why: render draws one for each zone. */
 function m495(z: Zone, online: boolean): string {
-  // tall wink keys, each named on the panel to its left (user, 2026-12-10: "these need their input labels on the left
-  // of the buttons", "the buttons need to be tall", "not wide")
+  // Tall wink keys, each with its name on the panel to its left (user, 2026-12-10: "these need their input labels on
+  // the left of the buttons", "the buttons need to be tall", "not wide").
   const row = (silk: string, key: string) => `<span class="mf-silk">${silk}</span>${online ? key.replace(' disabled', '') : key}`;
   const keys = KEYS.map(([l, t, on]) =>
     row(l === 'SUB' && on(z) ? `SUB ${SUB.exec(z.src)![1]}` : l, wink(`data-ls-src="${l}" data-ls-zone="${z.n}"`, on(z), `${l}: ${t}`, 'green'))).join('');
@@ -87,6 +108,11 @@ function m495(z: Zone, online: boolean): string {
   </section>`;
 }
 
+/**
+ * The LOUDSPEAKERS view: one M495 for each zone of the picked place, in racks of ten.
+ *
+ * Why: src/app.ts mounts it under MONITORING → LOUDSPEAKERS.
+ */
 export class LoudspeakersView {
   private zones: Zone[] = [];
   private online = false;
@@ -97,6 +123,7 @@ export class LoudspeakersView {
 
   constructor(private el: HTMLElement) {}
 
+  /** Connects the poll, the paint and the events, and draws the view. Why: src/app.ts calls it one time. */
   build(): this {
     if (!document.getElementById('sqvu-defs')) document.body.insertAdjacentHTML('beforeend', SQVU_DEFS);
     new ShownTimer(100, () => void this.poll()).watch(this.el);
@@ -122,7 +149,7 @@ export class LoudspeakersView {
         if (z) this.set(z, { [k]: !z[k] });
       }
     });
-    // TALK: held
+    // TALK: held.
     this.el.addEventListener('pointerdown', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-ls-talk]');
       if (!t) { if ((e.target as HTMLElement).closest('[data-ls-level], [data-ls-dim]')) this.held = true; return; }
@@ -131,7 +158,7 @@ export class LoudspeakersView {
       e.preventDefault();
       t.setPointerCapture(e.pointerId);
       this.set(z, { talk: true });
-      // let go however the finger leaves (a cancelled touch never leaves TALK on)
+      // Let go on each way that the finger leaves. A cancelled touch must not leave TALK on.
       const up = () => { t.removeEventListener('pointerup', up); t.removeEventListener('pointercancel', up); this.set(z, { talk: false }); };
       t.addEventListener('pointerup', up);
       t.addEventListener('pointercancel', up);
@@ -166,17 +193,24 @@ export class LoudspeakersView {
     return this;
   }
 
+  /** Changes a zone: it shows the change at once and sends it. */
   private set(z: Zone, body: Partial<Zone>): void {
     Object.assign(z, body);
     this.render();
     this.post({ zone: z.n, ...body });
   }
 
+  /** Sends a POST /api/<place>, then polls. It ignores errors. */
   private post(body: Record<string, unknown>): void {
     void fetch(`${DAEMON}/api/${this.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(() => this.poll()).catch(() => {});
   }
 
   private busy = false;
+  /**
+   * Reads GET /api/<place> and its zones. It tells the intercom the zone names when they change.
+   *
+   * Why: the view shows the Tap's zones. It draws again only on a change of shape, and not during a knob drag.
+   */
   private async poll(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
@@ -189,7 +223,7 @@ export class LoudspeakersView {
     } finally {
       this.busy = false;
     }
-    // the zones' names for the INTERCOM's MATRIX: told when they change (it draws only then, XTM#66, not every poll)
+    // The zone names for the MATRIX of the INTERCOM. Tell it only when they change (it draws only then, XTM#66).
     const zones = JSON.stringify(this.zones.map((z) => z.name));
     try {
       if (localStorage.getItem(COMS_ZONES) !== zones) { localStorage.setItem(COMS_ZONES, zones); window.dispatchEvent(new Event('xtm-coms-zones')); }
@@ -198,18 +232,20 @@ export class LoudspeakersView {
     if (shape !== this.shape && !this.held) { this.shape = shape; this.render(); }
   }
 
+  /** Draws the M495s in racks of ten, or one red module when there are no zones or no Tap. */
   private render(): void {
     const mods = this.zones.map((z) => m495(z, this.online));
     const empty = !this.zones.length
       ? `<section class="wbs-mod ls-mod ir-idle ls-none"><div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M495</span></div>
           <div class="mf-page ls-page">${dotName(this.online ? `${this.key.toUpperCase()}: NO ZONES` : 'NO TAP', 8, '', 'red')}</div><div class="wbs-mod-does">ZONES</div></section>`
       : '';
-    // racks of ten, a second rack for zones 11 … 16
+    // Racks of ten: a second rack for zones 11 … 16.
     const racks: string[] = [];
     for (let i = 0; i < Math.max(1, mods.length); i += RACK) racks.push(`<div class="wbs-bay mf-bay ls-bay">${mods.slice(i, i + RACK).join('') || empty}</div>`);
     this.el.innerHTML = racks.join('');
   }
 
+  /** Moves the VU of each zone on each frame. 0 VU is −20 dBFS. */
   private paint(): void {
     this.el.querySelectorAll<HTMLElement>('[data-ls-vu]').forEach((v) => {
       const z = this.zones[+v.dataset.lsVu! - 1], n = v.querySelector('.ir-vusq-needle');

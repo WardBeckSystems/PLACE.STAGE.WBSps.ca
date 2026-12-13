@@ -1,21 +1,29 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The STAGE plugs in /api/stage.
+//! The plugin that connects the STAGE to the Tap host: the route /api/stage, the devices, the signal path and the
+//! parameters.
+//!
+//! Why a separate file: the host contract (wbs_plugin) is a different job from the stage itself (lib.rs). lib.rs
+//! re-exports `plug`, which the Tap host calls when it starts.
 
 use wbs_plugin::reply::loads_obj;
 use wbs_plugin::{json_reply, Plugin, RouteResult};
 
+/// The STAGE's plugin. Why: the host routes /api/stage and asks for the devices through it.
 struct StagePlugin;
 
 impl Plugin for StagePlugin {
     wbs_plugin::endpoints!();
+    /// Gives the plugin's name, "stage". Why: the host lists and logs the plugin by this name.
     fn name(&self) -> &'static str {
         "stage"
     }
 
+    /// Gives the positions and the masters as devices. Why: GET /api/plugins lists them.
     fn devices(&self) -> Vec<wbs_plugin::Device> {
         crate::devices()
     }
 
+    /// Answers GET /api/stage with the stage. Why: the face polls this path.
     fn get(&self, path: &str, _query: &str) -> Option<RouteResult> {
         match path {
             "/api/stage" => Some(Ok(json_reply(&crate::status()))),
@@ -23,6 +31,7 @@ impl Plugin for StagePlugin {
         }
     }
 
+    /// Applies a POST /api/stage. Why: the face and the parameters set the stage through this path.
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
             "/api/stage" => Some(loads_obj(body).and_then(|d| crate::post(&d)).map(|v| json_reply(&v))),
@@ -31,19 +40,23 @@ impl Plugin for StagePlugin {
     }
 }
 
-/// Plug the stage into the host.
+/// Plugs the stage into the host: the routes, the signal path and the parameters. It starts the stage after 3 s.
+///
+/// Why: the Tap host calls it when it starts. The stage must wait until the MXL engine is up.
 pub fn plug() {
     wbs_plugin::register(&StagePlugin);
     wbs_plugin::path::provide(hop);
     wbs_plugin::params::declare(params());
-    // the stage receives and transmits once the MXL engine is up
+    // The stage receives and transmits only when the MXL engine is up.
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(3));
         crate::start();
     });
 }
 
-/// The signal path of the stage's mixes: every position on it, where it stands and how loud.
+/// Gives the signal path step of one of the stage's mixes: each live position, where it stands and its level.
+///
+/// Why: the signal path view shows what feeds a flow. It returns None for a flow that is not a stage mix.
 fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     use wbs_plugin::path::Hop;
     let m = (0..crate::MASTERS).find(|m| crate::out_id(*m) == flow)?;
@@ -74,8 +87,12 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     )))
 }
 
-/// The STAGE's parameters, for the registry (wbs_plugin::params: IS-07, IS-12, the API card, LOGIC): each position
-/// (stage/<n>/…: the floor x / y is its pan, z its height, its level and ON) and each M477 master (stage/master/<n>/…).
+/// Gives the STAGE's parameters for the registry (wbs_plugin::params: IS-07, IS-12, the API card, LOGIC).
+///
+/// - Each position (stage/<n>/…): the floor x / y (its pan), z (its height), its level, ON and INPUT.
+/// - Each M477 master (stage/master/<n>/…): FORMAT and MASTER LEVEL.
+///
+/// Why: other control systems must read and set the stage without the face.
 pub fn params() -> Vec<wbs_plugin::params::Param> {
     use wbs_plugin::params::Param;
     const M: &str = "stage";

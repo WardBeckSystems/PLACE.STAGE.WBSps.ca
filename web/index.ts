@@ -1,11 +1,15 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * The STAGE rack in MIX (user, 2026-12-06: "I would like a STAGE that is a 3D SET that has a BUNCH OF POSITIONS ON
- * IT. it's a mix module that is 8 modules wide"; "the 3d space is where and how the mix is panned and how tall it is
- * is how loud it is"): the M456 STAGE eight modules wide, the M456B POSITION (the one picked) and three M477 MASTERs
- * ("needs 2 more M477"), each its own mix of the stage.
+ * The face of the STAGE rack (PLACEMENT → STAGE): the M456 STAGE (eight modules wide), the M456B POSITION (the picked
+ * position) and three M477 RETURNs, each its own mix of the stage.
  *
- * stage.ts the TAP client (PLACE.STAGE.WBSps.ca/rust/stage → /api/stage), set.ts the set, faces.ts the modules. Without the TAP: dim.
+ * Why: the user asked for it (user, 2026-12-06: "I would like a STAGE that is a 3D SET that has a BUNCH OF POSITIONS
+ * ON IT. it's a mix module that is 8 modules wide"; "the 3d space is where and how the mix is panned and how tall it
+ * is is how loud it is"; "needs 2 more M477"). This file builds the rack and sends the user's clicks, drags and wheel
+ * turns.
+ *
+ * Other files: stage.ts is the Tap client (PLACE.STAGE.WBSps.ca/rust/stage, /api/stage), set.ts draws the set,
+ * faces.ts draws the modules. Without the Tap, the rack is dim.
  */
 
 import { PPP, pushOfY, yOfPush } from '../../src/modules/venue/faces';
@@ -22,12 +26,18 @@ import { sayPlace, placementPicked } from '../../src/modules/venue/current';
 import { onState } from '../../src/state/statebase';
 import { OUTS } from './stage';
 
+/**
+ * The STAGE rack view.
+ *
+ * Why: src/app.ts mounts it when the user opens PLACEMENT → STAGE.
+ */
 export class StageView {
   private set!: StageSet;
   private dragging = false;
   private stamp = -1;
   constructor(private el: HTMLElement) {}
 
+  /** Draws the rack and connects the events, the poll and the placement. Why: src/app.ts calls it one time. */
   build(): this {
     installKnobDefs();
     installDemo();
@@ -36,7 +46,7 @@ export class StageView {
     stage.onChange(() => this.render());
     stage.watch(this.el);
     onState((k) => k === 'xtm.stage.names', () => { this.render(); placementPicked(); });
-    // FADERS channel n = position n (src/modules/venue/current.ts)
+    // FADERS channel n = position n (src/modules/venue/current.ts).
     sayPlace('stage', {
       name: (n) => posName(stage.pos(n)), level: (n) => stage.pos(n).level_db, setLevel: (n, db) => stage.setPos(n, { level_db: db }),
       online: () => stage.online,
@@ -47,7 +57,7 @@ export class StageView {
       setZ: (n, z) => stage.setPos(n, { z: Math.max(-1, Math.min(1, z)) }),
       mix: OUTS[0], watch: (el) => stage.watch(el), onChange: (cb) => stage.onChange(cb),
     });
-    racks.onChange(drawWhenShown(this.el, () => this.render())); // the flows the selector offers
+    racks.onChange(drawWhenShown(this.el, () => this.render())); // The flows that the selector shows.
     racks.watch(this.el);
     this.render();
     this.el.addEventListener('change', (e) => {
@@ -61,7 +71,11 @@ export class StageView {
     return this;
   }
 
-  /** The POSITION and MASTER modules drawn again (the set draws itself every frame). */
+  /**
+   * Draws the POSITION and RETURN modules again. It does nothing during a drag.
+   *
+   * Why: a change of state changes the modules. The set draws itself on each frame, so it is not drawn here.
+   */
   private render(): void {
     if (this.dragging) return;
     const n = this.set.picked;
@@ -71,12 +85,13 @@ export class StageView {
     this.stamp = -1;
   }
 
+  /** Handles a click: the name keyboard, the pick of a master, BACK / NEXT, ON and FORMAT. Why: the panel keys. */
   private click(e: Event): void {
     const t = e.target as HTMLElement;
     const nm = t.closest<HTMLElement>('[data-st-name]');
     if (nm) {
       const n = +nm.dataset.stName!;
-      // its neighbours a Ctrl+← / → (or Ctrl+Enter, one number up) away
+      // Ctrl+← / → goes to the neighbour positions (Ctrl+Enter: one number up).
       const kb = (n: number): DotKeyboard => ({
         title: `POSITION ${n} NAME`, value: NAMES[n] ?? '', max: 8, words: Object.values(NAMES),
         done: (v) => { setPosName(n, v); this.render(); placementPicked(); },
@@ -85,7 +100,7 @@ export class StageView {
       openDotKeyboard(kb(n));
       return;
     }
-    // a touch on a master: the set shows its speakers
+    // A touch on a master: the set shows its speakers.
     const mod = t.closest<HTMLElement>('[data-st^="MASTER"]');
     const mn = mod ? +mod.dataset.st!.slice(6) : 0;
     if (mn && mn !== this.set.master) { this.set.master = mn; this.render(); }
@@ -99,11 +114,15 @@ export class StageView {
     this.render();
   }
 
-  /** The knob a panel key turns, and what it sends. */
+  /**
+   * Gives the knob of a panel key, its value now and the function that sends a new value (null: no knob).
+   *
+   * Why: the drag, the wheel and the paint use the same table of knobs.
+   */
   private knobOf(mod: string, key: string): { k: PanelKnob; now: number; send: (v: number) => void } | null {
     const n = this.set.picked, m = mod.startsWith('MASTER') ? +mod.slice(6) : 0;
     if (key === 'lv') return { k: levelKnob(), now: stage.pos(n).level_db, send: (v) => stage.setPos(n, { level_db: v }) };
-    // PAN / PUSH / PICK: the position's x, depth (y +1 far … −1 near) and height
+    // PAN / PUSH / PICK: the x of the position, its depth (y +1 far … −1 near) and its height.
     const p = stage.pos(n), cl = (v: number) => Math.max(-1, Math.min(1, v));
     if (key === 'pan') return { k: PPP.pan, now: p.x, send: (v) => stage.setPos(n, { x: cl(v) }) };
     if (key === 'push') return { k: PPP.push, now: pushOfY(p.y, [1, -1]), send: (v) => stage.setPos(n, { y: cl(yOfPush(v, [1, -1])) }) };
@@ -112,6 +131,7 @@ export class StageView {
     return null;
   }
 
+  /** Turns a knob to `t` (0 … 1), sends the value and moves the knob's art. Why: the drag and the wheel use it. */
   private turn(knob: HTMLElement, t: number): void {
     const k = this.knobOf(knob.dataset.irMod!, knob.dataset.irKey!);
     if (!k) return;
@@ -122,6 +142,7 @@ export class StageView {
     knob.title = `${k.k.label} ${k.k.fmt!(v)}`;
   }
 
+  /** Turns a knob by a vertical drag (160 px = the full turn). Why: the knobs on the panels follow the pointer. */
   private drag(e: PointerEvent): void {
     const knob = (e.target as HTMLElement).closest<HTMLElement>('.ir-knob[data-ir-mod]');
     if (!knob || !stage.online) return;
@@ -138,6 +159,7 @@ export class StageView {
     knob.addEventListener('pointercancel', up, { once: true });
   }
 
+  /** Turns a knob by the wheel (2 % for each step). Why: fine changes without a drag. */
   private wheel(e: WheelEvent): void {
     const knob = (e.target as HTMLElement).closest<HTMLElement>('.ir-knob[data-ir-mod]');
     if (!knob || !stage.online) return;
@@ -147,7 +169,12 @@ export class StageView {
     this.turn(knob, toT(k.k, k.now) + (e.deltaY < 0 ? 0.02 : -0.02));
   }
 
-  /** Each frame the rack shows: the set, the picked position's lamp and knob, the master's VU. */
+  /**
+   * Paints one frame while the rack shows: the set, the lamp and the knobs of the picked position, and the VU of
+   * each master.
+   *
+   * Why: the meters and the set move on each frame. The modules are drawn again only on a change (render).
+   */
   private paint(): void {
     this.set.draw();
     const fresh = stage.stamp !== this.stamp || demoOn();
@@ -156,7 +183,7 @@ export class StageView {
       const p = stage.pos(this.set.picked);
       const lit = demoOn() ? p.on && demoDb(p.n) > -50 : stage.online && !!p.flow && Math.max(-120, ...p.dbfs) > -50;
       this.el.querySelector('[data-st="POS"] [data-ir-lamp="sig"]')?.classList.toggle('lit', lit);
-      // the LEVEL knob follows the column dragged on the set
+      // The LEVEL knob follows the column that the user drags on the set.
       const knob = this.el.querySelector<HTMLElement>('[data-st="POS"] .ir-knob[data-ir-key="lv"]');
       if (knob && !this.dragging) knob.querySelectorAll('.ir-rot').forEach((g) => g.setAttribute('transform', `rotate(${(-150 + 300 * toT(levelKnob(), p.level_db)).toFixed(1)})`));
       if (!this.dragging) for (const k of ['pan', 'push', 'pull']) {
@@ -167,7 +194,7 @@ export class StageView {
     for (let m = 1; m <= MASTERS; m++) {
       const needle = this.el.querySelector(`[data-st="MASTER${m}"] [data-ir-vu="out"] .ir-vu-needle`);
       const d = stage.master(m).out_dbfs;
-      // 0 VU at the console's −20 dBFS
+      // 0 VU is at the console's −20 dBFS.
       if (needle) moveVane(needle, demoOn() ? Math.max(demoOutDb(0, performance.now() + m * 900), demoOutDb(1, performance.now() + m * 900)) + 20 : stage.online && d.length ? Math.max(...d) + 20 : -30);
     }
   }

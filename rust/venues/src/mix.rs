@@ -1,0 +1,426 @@
+// Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
+//! The worker thread of each place: it reads the positions, pans them, adds the room and the delay, writes the
+//! place's mix, then writes each zone of the PA.
+//!
+//! Why a separate file: the audio path is a different job from the API and the state (lib.rs). lib.rs uses
+//! `worker` (in `start`) and `split_src` (to check a POST).
+
+use super::{idx, level_gain, lock, out_id, out_label, place, Position, LEVEL_RANGE, REV};
+use crate::{channels_of, delay_s, distance_gain, pan, picked, room, zones, Venue};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use wbs_mxl::{engine, MxlFlow};
+use wbs_rackio::{peaks, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
+
+/// The sample rate of the places, in Hz.
+const RATE: u32 = 48000;
+/// The time of the gain ramp, in seconds.
+const RAMP_S: f64 = 0.01;
+/// The time in which the delay of a position follows a move, in seconds. Why: a moved position must not click.
+const GLIDE_S: f64 = 0.15;
+/// The length of the delay line of a late place, in samples: the far end of the stadium, with a margin.
+const DELAY_MAX: usize = (RATE as usize) / 4;
+/// The length of the delay line of a picked place, in samples: as late as venue.rs PICK_LATE_MAX lets it be.
+const PICK_DELAY_MAX: usize = (RATE as f64 * crate::venue::PICK_LATE_MAX) as usize + 64;
+
+/// One receiver: its source, the open reader and the read cursor in the ring.
+///
+/// Why: the worker keeps a cursor for each position and each zone input, so that it reads each sample one time.
+struct In {
+    src: String,
+    r: Option<Reader>,
+    cursor: usize,
+}
+
+/// Splits a source into the flow id and the channel: `flow#n` gives (flow, Some(n − 1)) for n from 1. Any other
+/// text gives (text, None).
+///
+/// Why: a position can take one channel of a flow. TEST METERS puts one arpeggiator voice on each position (user,
+/// 2026-12-10: "the channels all subscribe to the arpegiator").
+pub(super) fn split_src(src: &str) -> (&str, Option<usize>) {
+    match src.rsplit_once('#') {
+        Some((f, n)) => match n.parse::<usize>() {
+            Ok(n) if n >= 1 => (f, Some(n - 1)),
+            _ => (src, None),
+        },
+        None => (src, None),
+    }
+}
+
+impl In {
+    /// Gives the number of samples ready to read (max. MAX_BLOCK). It closes the reader when the flow is gone.
+    ///
+    /// Why: the worker reads only what the writer wrote. When it is too far behind, it skips to the last MAX_BLOCK.
+    fn avail(&mut self) -> usize {
+        let Some(r) = &self.r else { return 0 };
+        let Some(head) = r.head() else {
+            self.r = None;
+            return 0;
+        };
+        let len = r.len().max(1);
+        let mut a = (head + len - self.cursor) % len;
+        if a > MAX_BLOCK {
+            self.cursor = (head + len - MAX_BLOCK) % len;
+            a = MAX_BLOCK;
+        }
+        a
+    }
+    /// Reads `n` samples of each channel (or of the one picked, flow#n). A short read is filled with silence. An
+    /// empty result: the reader is not open.
+    ///
+    /// Why: a zone takes its source with all its channels.
+    fn take(&mut self, n: usize) -> Vec<Vec<f64>> {
+        if self.r.is_none() {
+            return Vec::new();
+        }
+        let a = self.avail().min(n);
+        let Some(r) = &self.r else { return Vec::new() };
+        let len = r.len().max(1);
+        let mut c = r.read(self.cursor, a);
+        self.cursor = (self.cursor + a) % len;
+        if let (_, Some(ch)) = split_src(&self.src) {
+            if !c.is_empty() {
+                let ch = ch.min(c.len() - 1);
+                c = vec![c.swap_remove(ch)];
+            }
+        }
+        c.into_iter().map(|ch| { let mut v: Vec<f64> = ch.into_iter().map(f64::from).collect(); v.resize(n, 0.0); v }).collect()
+    }
+    /// Opens the flow, if possible. Ok: the label to show. Err: the reason. None: there is nothing to open.
+    ///
+    /// Why: the zone inputs open their flows with the same checks as the positions.
+    fn open(&mut self) -> Option<Result<String, String>> {
+        if self.src.is_empty() || self.src == zones::MIX || self.r.is_some() {
+            return None;
+        }
+        Some(match Reader::open(split_src(&self.src).0) {
+            Some(rd) if (1..=MAX_CHANNELS).contains(&rd.channels()) && rd.rate() == RATE => {
+                self.cursor = rd.head().unwrap_or(0);
+                let l = match split_src(&self.src).1 { Some(ch) => format!("{} · CH {}", rd.label(), ch + 1), None => rd.label() };
+                self.r = Some(rd);
+                Ok(l)
+            }
+            Some(rd) if rd.rate() != RATE => Err(format!("{} Hz (48 kHz here)", rd.rate())),
+            Some(rd) => Err(format!("{} channels (1 … {MAX_CHANNELS})", rd.channels())),
+            None => Err(format!("{} not found", self.src)),
+        })
+    }
+    /// Reads `n` samples and sums the channels to mono. Why: a position is one point in the place.
+    fn take_mono(&mut self, n: usize) -> Vec<f64> {
+        if self.r.is_none() {
+            return Vec::new();
+        }
+        let a = self.avail().min(n);
+        let Some(r) = &self.r else { return Vec::new() };
+        let len = r.len().max(1);
+        let mut c = r.read(self.cursor, a);
+        self.cursor = (self.cursor + a) % len;
+        // One channel of the flow is picked (flow#n): only that channel. Past the last channel, the last channel.
+        if let (_, Some(ch)) = split_src(&self.src) {
+            if !c.is_empty() {
+                let ch = ch.min(c.len() - 1);
+                c = vec![c.swap_remove(ch)];
+            }
+        }
+        let k = 1.0 / c.len().max(1) as f64;
+        let mut m = vec![0.0; n];
+        for ch in &c {
+            for (o, v) in m.iter_mut().zip(ch) {
+                *o += f64::from(*v) * k;
+            }
+        }
+        m
+    }
+}
+
+/// Gives the output flow of place `v`, `ch` channels wide. It makes the flow again when the width changes.
+///
+/// Why: a change of FORMAT changes the width of the mix. The router must always find `out_id(v)`.
+fn ensure_out(v: Venue, ch: usize) -> Arc<MxlFlow> {
+    let mut s = lock(place(v));
+    if let Some(f) = &s.master.out {
+        if f.channel_count == ch {
+            return f.clone();
+        }
+        wbs_mxl::unregister_flow(&f.flow_id);
+        f.close();
+    }
+    let e = engine();
+    let (id, label) = (out_id(v), out_label(v));
+    let f = Arc::new(MxlFlow::new(&e.shm_base_dir(), &e.domain_id(), &id, &label, RATE, ch, RATE as usize * RING_S, 256, "rack"));
+    wbs_mxl::register_flow(f.clone());
+    wbs_log::info("venues", &format!("writing {id} ({ch} ch)"));
+    s.master.out = Some(f.clone());
+    f
+}
+
+/// Delays one block of a position: it writes the block into the delay line and reads it back `late` samples ago.
+/// The delay glides to `target`.
+///
+/// Why: in a late place (the stadium, the open field), far sound comes later. The glide stops clicks when it moves.
+fn delayed(p: &mut Position, blk: &[f64], target: f64, glide: f64, len: usize) -> Vec<f64> {
+    if p.line.len() != len {
+        p.line = vec![0.0; len];
+        p.w = 0;
+        p.late = target;
+    }
+    let n = len;
+    blk.iter()
+        .map(|x| {
+            p.line[p.w] = *x;
+            p.late += (target - p.late) * glide;
+            let t = p.late.clamp(0.0, (n - 2) as f64);
+            let (i, f) = (t.floor() as usize, t.fract());
+            let a = p.line[(p.w + n - i) % n];
+            let b = p.line[(p.w + n - i - 1) % n];
+            p.w = (p.w + 1) % n;
+            a + (b - a) * f
+        })
+        .collect()
+}
+
+/// Runs place `v` for ever: it opens the receivers, reads each block, pans it, adds the delay and the room, writes the
+/// mix, then writes each zone.
+///
+/// Why: each place is one thread, so that its positions, its master and its zones use the same clock.
+pub(super) fn worker(v: Venue) {
+    let rev = &REV[idx(v)];
+    let mut seen = u64::MAX;
+    let mut ins: Vec<In> = Vec::new();
+    // The programme input and the talkback input of each zone.
+    let mut zin: Vec<(In, In)> = Vec::new();
+    let mut tries = Instant::now() - Duration::from_secs(10);
+    let mut quiet = Instant::now();
+    let step = 1.0 - (-1.0 / (RAMP_S * RATE as f64)).exp();
+    let glide = 1.0 - (-1.0 / (GLIDE_S * RATE as f64)).exp();
+    let mut hall = v.is_hall();
+    let mut room = if hall { room::Room::hall() } else { room::Room::default() };
+    let line = if picked(v).is_some() { PICK_DELAY_MAX } else { DELAY_MAX };
+    loop {
+        let now_rev = rev.load(Ordering::Acquire);
+        if now_rev != seen {
+            seen = now_rev;
+            let want: Vec<String> = lock(place(v)).positions.iter().map(|p| p.flow.clone()).collect();
+            if ins.len() != want.len() {
+                ins = want.iter().map(|s| In { src: s.clone(), r: None, cursor: 0 }).collect();
+            }
+            for (i, w) in ins.iter_mut().zip(&want) {
+                if i.src != *w {
+                    *i = In { src: w.clone(), r: None, cursor: 0 };
+                }
+            }
+            let zw: Vec<(String, String)> = lock(place(v)).zones.iter().enumerate().map(|(k, z)| (z.src.clone(), zones::tb_of(k, &z.tb_src))).collect();
+            zin.resize_with(zw.len(), || (In { src: String::new(), r: None, cursor: 0 }, In { src: String::new(), r: None, cursor: 0 }));
+            for ((a, b), (sa, sb)) in zin.iter_mut().zip(&zw) {
+                if a.src != *sa {
+                    *a = In { src: sa.clone(), r: None, cursor: 0 };
+                }
+                if b.src != *sb {
+                    *b = In { src: sb.clone(), r: None, cursor: 0 };
+                }
+            }
+            tries = Instant::now() - Duration::from_secs(10);
+        }
+        let closed = |i: &In| !i.src.is_empty() && i.src != zones::MIX && i.r.is_none();
+        if (ins.iter().any(closed) || zin.iter().any(|(a, b)| closed(a) || closed(b))) && tries.elapsed() >= Duration::from_secs(1) {
+            tries = Instant::now();
+            let mut why = Vec::new();
+            for (k, i) in ins.iter_mut().enumerate() {
+                if i.src.is_empty() || i.r.is_some() {
+                    continue;
+                }
+                match Reader::open(split_src(&i.src).0) {
+                    Some(rd) if (1..=MAX_CHANNELS).contains(&rd.channels()) => {
+                        if rd.rate() != RATE {
+                            why.push(format!("POSITION {}: {} Hz (the {} runs at 48 kHz)", k + 1, rd.rate(), v.name()));
+                        }
+                        i.cursor = rd.head().unwrap_or(0);
+                        lock(place(v)).positions[k].label = match split_src(&i.src).1 {
+                            Some(ch) => format!("{} · CH {}", rd.label(), ch + 1),
+                            None => rd.label(),
+                        };
+                        i.r = Some(rd);
+                    }
+                    Some(rd) => why.push(format!("POSITION {}: {} channels (1 … {MAX_CHANNELS})", k + 1, rd.channels())),
+                    None => why.push(format!("POSITION {}: {} not found", k + 1, i.src)),
+                }
+            }
+            for (k, (a, b)) in zin.iter_mut().enumerate() {
+                for (i, tb) in [(a, false), (b, true)] {
+                    match i.open() {
+                        Some(Ok(l)) => {
+                            if let Some(z) = lock(place(v)).zones.get_mut(k) {
+                                if tb { z.tb_label = l } else { z.label = l }
+                            }
+                        }
+                        Some(Err(e)) => why.push(format!("ZONE {}{}: {e}", k + 1, if tb { " TALKBACK" } else { "" })),
+                        None => {}
+                    }
+                }
+            }
+            lock(place(v)).error = why.join("; ");
+        }
+        // The clock is the first open position. When no position is open, the clock is the wall clock (silence). The
+        // room and the delay lines still ring out.
+        let n = match ins.iter().position(|i| i.r.is_some()) {
+            Some(lead) => {
+                quiet = Instant::now();
+                ins[lead].avail()
+            }
+            None => {
+                let n = (RATE as f64 * quiet.elapsed().as_secs_f64()) as usize;
+                if n > 0 {
+                    quiet = Instant::now();
+                }
+                n.min(MAX_BLOCK)
+            }
+        };
+        // The field of a picked place changed between a room and a hall.
+        if v.is_hall() != hall {
+            hall = !hall;
+            room = if hall { room::Room::hall() } else { room::Room::default() };
+        }
+        let format = lock(place(v)).master.format.clone();
+        let ch = channels_of(&format);
+        let out = ensure_out(v, ch);
+        if n == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+            continue;
+        }
+        let blocks: Vec<Vec<f64>> = ins.iter_mut().map(|i| i.take_mono(n)).collect();
+        let mut mix = vec![vec![0.0; n]; ch];
+        let mut send = vec![0.0; n];
+        {
+            let mut s = lock(place(v));
+            for (p, blk) in s.positions.iter_mut().zip(&blocks) {
+                if blk.is_empty() {
+                    p.peak.clear();
+                }
+                let k = p.gain() * distance_gain(v, p.x, p.y);
+                let target: Vec<f64> = pan::pan(v, &format, p.x, p.y).into_iter().map(|g| g * k).collect();
+                let rs = pan::room_send(v, p.x, p.y) * k;
+                // A late position (stadium, open field) still rings out of its line after its source stops.
+                let silent = blk.is_empty() && (!v.is_late() || p.line.is_empty());
+                if silent {
+                    continue;
+                }
+                let x0: Vec<f64> = if blk.is_empty() { vec![0.0; n] } else { blk.clone() };
+                if !blk.is_empty() {
+                    peaks(&[blk.iter().map(|x| *x as f32).collect::<Vec<f32>>()], &mut p.peak);
+                }
+                let src = if v.is_late() { delayed(p, &x0, delay_s(v, p.x, p.y) * RATE as f64, glide, line) } else { x0 };
+                p.g.resize(ch, 0.0);
+                for (c, (bus, tg)) in mix.iter_mut().zip(&target).enumerate() {
+                    let mut x = p.g[c];
+                    if *tg == 0.0 && x < 1e-6 {
+                        p.g[c] = 0.0;
+                        continue;
+                    }
+                    for (o, s) in bus.iter_mut().zip(&src) {
+                        x += (tg - x) * step;
+                        *o += s * x;
+                    }
+                    p.g[c] = x;
+                }
+                if v.has_room() {
+                    let mut x = p.room;
+                    for (o, s) in send.iter_mut().zip(&src) {
+                        x += (rs - x) * step;
+                        *o += s * x;
+                    }
+                    p.room = x;
+                }
+            }
+            if v.has_room() {
+                // The room is all around: half on the fronts, full on the surrounds (2.0: full on both sides).
+                let (wl, wr) = room.run(&send);
+                let put = |c: usize, w: &[f64], k: f64, mix: &mut Vec<Vec<f64>>| {
+                    if let Some(bus) = mix.get_mut(c) {
+                        bus.iter_mut().zip(w).for_each(|(o, x)| *o += x * k);
+                    }
+                };
+                match ch {
+                    2 => { put(0, &wl, 1.0, &mut mix); put(1, &wr, 1.0, &mut mix); }
+                    4 => { put(0, &wl, 0.5, &mut mix); put(1, &wr, 0.5, &mut mix); put(2, &wl, 1.0, &mut mix); put(3, &wr, 1.0, &mut mix); }
+                    _ => { put(0, &wl, 0.5, &mut mix); put(1, &wr, 0.5, &mut mix); put(4, &wl, 1.0, &mut mix); put(5, &wr, 1.0, &mut mix); }
+                }
+            }
+            let t = level_gain(s.master.master_db);
+            let mut g = s.master.g;
+            for k in 0..n {
+                g += (t - g) * step;
+                for c in mix.iter_mut() {
+                    c[k] *= g;
+                }
+            }
+            s.master.g = g;
+            let f: Vec<Vec<f32>> = mix.iter().map(|c| c.iter().map(|x| *x as f32).collect()).collect();
+            peaks(&f, &mut s.master.peak);
+        }
+        wbs_mxl::write_planar(&out, &mix);
+        // The zones of the PA: each has its source (the mix, a bus, a sub …), its level, MUTE / DIM / MONO and its
+        // talkback.
+        let progs: Vec<(Vec<Vec<f64>>, Vec<f64>)> = zin.iter_mut().map(|(a, b)| (if a.src == zones::MIX { mix.clone() } else { a.take(n) }, b.take_mono(n))).collect();
+        let mut writes = Vec::new();
+        {
+            let mut s = lock(place(v));
+            for (k, (z, (prog, tb))) in s.zones.iter_mut().zip(progs).enumerate() {
+                let wide = z.out.as_ref().map(|f| f.channel_count).unwrap_or(2);
+                let mut buf = if prog.is_empty() { vec![vec![0.0; n]; wide] } else { prog };
+                if z.mono && buf.len() > 1 {
+                    let k1 = 1.0 / buf.len() as f64;
+                    let m: Vec<f64> = (0..n).map(|i| buf.iter().map(|c| c[i]).sum::<f64>() * k1).collect();
+                    buf.iter_mut().for_each(|c| c.copy_from_slice(&m));
+                }
+                // The talkback is heard while TALK is held, or while the intercom key (or the picked talkback) carries
+                // a voice.
+                if tb.iter().any(|x| x.abs() > zones::KEYED) { z.hold = zones::KEY_HOLD } else { z.hold = z.hold.saturating_sub(n) }
+                let heard = (z.talk || z.hold > 0) && !tb.is_empty();
+                let db = z.level_db + if z.dim { z.dim_db } else { 0.0 } + if heard { zones::TALK_DIP_DB } else { 0.0 };
+                let t = if z.mute { 0.0 } else { level_gain(db.max(LEVEL_RANGE[0] + 0.1)) * if z.level_db <= LEVEL_RANGE[0] { 0.0 } else { 1.0 } };
+                let tt = if heard && !z.mute { 1.0 } else { 0.0 };
+                let (mut g, mut tg) = (z.g, z.tg);
+                for i in 0..n {
+                    g += (t - g) * step;
+                    tg += (tt - tg) * step;
+                    let talk = tb.get(i).copied().unwrap_or(0.0) * tg;
+                    for c in buf.iter_mut() {
+                        c[i] = c[i] * g + talk;
+                    }
+                }
+                (z.g, z.tg) = (g, tg);
+                let f: Vec<Vec<f32>> = buf.iter().map(|c| c.iter().map(|x| *x as f32).collect()).collect();
+                peaks(&f, &mut z.peak);
+                let out = zones::ensure(v, k, z, buf.len());
+                writes.push((out, buf));
+            }
+        }
+        for (out, buf) in writes {
+            wbs_mxl::write_planar(&out, &buf);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_position_takes_one_channel_with_hash_n() {
+        assert_eq!(split_src("wbs-flow-bit-spitter-arp#3"), ("wbs-flow-bit-spitter-arp", Some(2)));
+        assert_eq!(split_src("wbs-flow-bit-spitter-arp"), ("wbs-flow-bit-spitter-arp", None));
+        assert_eq!(split_src("odd#name"), ("odd#name", None));
+        assert_eq!(split_src("x#0"), ("x#0", None));
+    }
+
+    #[test]
+    fn the_line_is_late() {
+        let mut p = Position::new(Venue::Stadium, 0);
+        let mut x = vec![0.0; 2000];
+        x[0] = 1.0;
+        let y = delayed(&mut p, &x, 480.0, 1.0, DELAY_MAX);
+        assert!((y[480] - 1.0).abs() < 1e-9 && y[..480].iter().all(|v| *v == 0.0));
+    }
+}
