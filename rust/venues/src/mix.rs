@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
-use wbs_rackio::{peaks, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
+use wbs_rackio::{peaks, IdleWait, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
 
 /// The sample rate of the places, in Hz.
 const RATE: u32 = 48000;
@@ -192,6 +192,10 @@ pub(super) fn worker(v: Venue) {
     let mut zin: Vec<(In, In)> = Vec::new();
     let mut tries = Instant::now() - Duration::from_secs(10);
     let mut quiet = Instant::now();
+    // The place waits for the next commit of its first open position (Tap #30), not a 2 … 5 ms poll.
+    // `idle_of`: the position (index and source) that `idle` follows.
+    let mut idle = IdleWait::new(Duration::from_millis(5));
+    let mut idle_of: Option<(usize, String)> = None;
     let step = 1.0 - (-1.0 / (RAMP_S * RATE as f64)).exp();
     let glide = 1.0 - (-1.0 / (GLIDE_S * RATE as f64)).exp();
     let mut hall = v.is_hall();
@@ -263,7 +267,18 @@ pub(super) fn worker(v: Venue) {
         }
         // The clock is the first open position. When no position is open, the clock is the wall clock (silence). The
         // room and the delay lines still ring out.
-        let n = match ins.iter().position(|i| i.r.is_some()) {
+        let lead = ins.iter().position(|i| i.r.is_some());
+        let key = lead.map(|l| (l, ins[l].src.clone()));
+        if key != idle_of {
+            match lead.and_then(|l| ins[l].r.as_ref()) {
+                Some(r) => idle.follow(r),
+                None => idle.clear(),
+            }
+            idle_of = key;
+        }
+        // The commit count before the head, so that a commit after this look ends the wait at once.
+        let commit_seen = idle.seen();
+        let n = match lead {
             Some(lead) => {
                 quiet = Instant::now();
                 ins[lead].avail()
@@ -285,7 +300,10 @@ pub(super) fn worker(v: Venue) {
         let ch = channels_of(&format);
         let out = ensure_out(v, ch);
         if n == 0 {
-            std::thread::sleep(Duration::from_millis(5));
+            match lead.and_then(|l| ins[l].r.as_ref()) {
+                Some(r) => idle.wait(commit_seen, r),
+                None => std::thread::sleep(wbs_mxl::WAKE_TIMEOUT),
+            }
             continue;
         }
         let blocks: Vec<Vec<f64>> = ins.iter_mut().map(|i| i.take_mono(n)).collect();
@@ -401,7 +419,11 @@ pub(super) fn worker(v: Venue) {
         for (out, buf) in writes {
             wbs_mxl::write_planar(&out, &buf);
         }
-        std::thread::sleep(Duration::from_millis(2));
+        // With a position open, the next pass waits for its next commit. In silence (the wall clock), one block each
+        // 20 ms (50 wakes a second, not 500): the room and the delays still ring out.
+        if lead.is_none() {
+            std::thread::sleep(wbs_mxl::WAKE_TIMEOUT);
+        }
     }
 }
 
