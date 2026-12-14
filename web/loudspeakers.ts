@@ -140,15 +140,14 @@ function m495(z: Zone, online: boolean): string {
         <div class="wr-pan ls-lim-knob" style="--rot:${thldRot(thld)}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
           <input type="range" class="wr-mix-pan" data-ls-thld="${z.n}" min="${THLD[0]}" max="${THLD[1]}" step="0.5" value="${thld}" aria-label="${esc(`${z.name} LIMIT THLD`)}" title="${esc(`LIMIT THLD ${fmtThld(thld)}: the loudspeakers never get more (double-click: +${THLD0})`)}"${off}></div>
         <span class="mf-lbl">LIMIT THLD</span>
-        <span class="ls-lim-key">${lamp('lim_led', 'red', 'LIM: the limiter is taking 1 dB or more')}${limKey}</span>
-        <span class="mf-lbl">LIM</span>
-        <div class="wr-pan ls-lim-knob" style="--rot:${rlsT(rls) * 270 - 135}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
-          <input type="range" class="wr-mix-pan" data-ls-rls="${z.n}" min="0" max="1" step="0.01" value="${rlsT(rls).toFixed(2)}" aria-label="${esc(`${z.name} limiter RLS`)}" title="${esc(`RLS ${rls} s: the limiter's release (double-click: 0.5 s)`)}"${off}></div>
-        <span class="mf-lbl">RLS</span>
-        <span class="ls-lim-key ls-rms">${lamp('rms_led', 'red', 'RMS: the RMS limiter is taking 1 dB or more')}${online ? rmsWink.replace(' disabled', '') : rmsWink}</span>
-        <div class="wr-pan ls-lim-knob" style="--rot:${rmsRot(rmsT)}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
-          <input type="range" class="wr-mix-pan" data-ls-rmst="${z.n}" min="${RMS_THLD[0]}" max="${RMS_THLD[1]}" step="0.5" value="${rmsT}" aria-label="${esc(`${z.name} RMS THLD`)}" title="${esc(`RMS THLD ${rmsT} dBFS RMS over ${z.rms_win_s ?? 1} s: the loudspeakers' long-term power (double-click: ${RMS_THLD0})`)}"${off}></div>
-        <span class="mf-lbl">RMS THLD</span>
+        <span class="ls-rms"><span class="ls-lim-key">${lamp('lim_led', 'red', 'LIM: the limiter is taking 1 dB or more')}${limKey}</span>
+          <span class="ls-lim-key">${lamp('rms_led', 'red', 'RMS: the RMS limiter is taking 1 dB or more')}${online ? rmsWink.replace(' disabled', '') : rmsWink}</span></span>
+        <span class="ls-rms"><span class="mf-lbl">LIM</span><span class="mf-lbl">RMS</span></span>
+        <span class="ls-rms"><span class="wr-pan ls-lim-knob" style="--rot:${rlsT(rls) * 270 - 135}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
+          <input type="range" class="wr-mix-pan" data-ls-rls="${z.n}" min="0" max="1" step="0.01" value="${rlsT(rls).toFixed(2)}" aria-label="${esc(`${z.name} limiter RLS`)}" title="${esc(`RLS ${rls} s: the limiter's release (double-click: 0.5 s)`)}"${off}></span>
+          <span class="wr-pan ls-lim-knob" style="--rot:${rmsRot(rmsT)}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
+          <input type="range" class="wr-mix-pan" data-ls-rmst="${z.n}" min="${RMS_THLD[0]}" max="${RMS_THLD[1]}" step="0.5" value="${rmsT}" aria-label="${esc(`${z.name} RMS THLD`)}" title="${esc(`RMS THLD ${rmsT} dBFS RMS over ${z.rms_win_s ?? 1} s: the loudspeakers' long-term power (double-click: ${RMS_THLD0})`)}"${off}></span></span>
+        <span class="ls-rms"><span class="mf-lbl">RLS</span><span class="mf-lbl">THLD</span></span>
       </div>`;
   return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${z.n}" aria-label="${esc(`M495 ${z.name}`)}">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M495</span></div>

@@ -48,3 +48,6 @@
 .ls-lim .ir-led { display: inline-block; width: 9px; height: 9px; box-sizing: border-box; }
 .ls-lim-knob, .ls-lim-knob .wr-elma { width: 30px; height: 30px; }
 .ls-lim-key { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+/* RMS (the M466R before LIM, XTM.WBSps.ca#139): a column beside LIM and RLS (its key, its THLD knob), no row added */
+.ls-rms { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; align-items: end; column-gap: 3px; width: 100%; }
+.ls-rms .ls-lim-knob, .ls-rms .ls-lim-knob .wr-elma { width: 24px; height: 24px; }
