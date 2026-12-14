@@ -5,7 +5,7 @@
 //! Why a separate file: the audio path is a different job from the API and the state (lib.rs). lib.rs uses
 //! `worker` (in `start`) and `split_src` (to check a POST).
 
-use super::{idx, level_gain, lock, out_id, out_label, place, Position, LEVEL_RANGE, REV};
+use super::{idx, level_gain, lock, out_id, out_label, place, rest, Position, LEVEL_RANGE, REV};
 use crate::{channels_of, delay_s, distance_gain, pan, picked, room, zones, Venue};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -380,7 +380,9 @@ pub(super) fn worker(v: Venue) {
             for (o, buf) in writes {
                 wbs_mxl::write_planar(&o, &buf);
             }
-            std::thread::sleep(REST_WAKE);
+            // One block each REST_WAKE keeps the outputs clocked (a write ends at the clock: a longer wait would
+            // slip the flow). A change of the place (REV: position, zone, pick) ends the rest at once (Tap #38).
+            rest(v, seen, REST_WAKE);
             continue;
         }
         resting = false;

@@ -201,6 +201,30 @@ fn place(v: Venue) -> &'static Mutex<Place> {
 /// Why: the worker of the place opens its receivers again when the revision changes.
 static REV: [AtomicU64; VENUES.len()] = [const { AtomicU64::new(0) }; VENUES.len()];
 
+/// The wake of each place's worker beside its REV: a resting worker waits on it, and each REV change wakes it at once.
+///
+/// Why: a resting place slept a fixed 80 ms, so a new position, zone or pick waited for the end of that sleep
+/// (Ward-Beck-Audio-Tap#38).
+static WAKE: [(Mutex<()>, std::sync::Condvar); VENUES.len()] = [const { (Mutex::new(()), std::sync::Condvar::new()) }; VENUES.len()];
+
+/// Changes the receivers' revision of place `v` and wakes its worker. Why: the one way a change reaches the worker.
+fn bump(v: Venue) {
+    REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+    let (m, c) = &WAKE[idx(v)];
+    let _g = lock(m);
+    c.notify_all();
+}
+
+/// Sleeps the worker of place `v` for `d` at the most, or until REV is no longer `seen`. Why: see `WAKE`.
+fn rest(v: Venue, seen: u64, d: std::time::Duration) {
+    let (m, c) = &WAKE[idx(v)];
+    let g = lock(m);
+    if REV[idx(v)].load(Ordering::Acquire) != seen {
+        return;
+    }
+    let _ = c.wait_timeout(g, d);
+}
+
 /// Converts peaks to dBFS, rounded to 0.1 dB (−120 for silence). Why: the API sends levels in dBFS to the meters.
 fn db(v: &[f32]) -> Vec<f64> {
     v.iter().map(|p| if *p > 1e-6 { (20.0 * p.log10() as f64 * 10.0).round() / 10.0 } else { -120.0 }).collect()
@@ -287,6 +311,8 @@ fn pick(v: Venue, q: &Value) -> Result<(), String> {
     };
     let same = old.key == key;
     venue::set_pick(v, p);
+    // A resting place wakes for its new field at once.
+    bump(v);
     if same {
         return Ok(());
     }
@@ -330,7 +356,7 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
         let k = s.zones.len();
         let name = name.as_str().filter(|n| !n.trim().is_empty()).map(|n| n.trim().to_uppercase()).unwrap_or(format!("ZONE {}", k + 1));
         s.zones.push(Zone::new(&name, v.clamp(0.0, 0.0)));
-        REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+        bump(v);
         return Ok(());
     }
     if let Some(n) = d.get("zone_remove") {
@@ -341,7 +367,7 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
             zones::drop_out(z);
         }
         s.zones.remove(k);
-        REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+        bump(v);
         return Ok(());
     }
     let n = d.get("zone").and_then(Value::as_u64).filter(|n| (1..=s.zones.len() as u64).contains(n)).ok_or(format!("zone must be 1 … {}", s.zones.len()))? as usize - 1;
@@ -400,7 +426,7 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
     }
     (z.x, z.y) = v.clamp(x, y);
     if reopen {
-        REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+        bump(v);
     }
     Ok(())
 }
@@ -433,7 +459,7 @@ pub fn post(v: Venue, d: &Map<String, Value>) -> Result<Value, String> {
                 p.flow = f;
                 p.label.clear();
                 p.peak.clear();
-                REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+                bump(v);
             }
         }
         let (mut x, mut y) = (p.x, p.y);
@@ -480,7 +506,7 @@ pub fn start() {
     }
     store::restore();
     for v in VENUES {
-        REV[idx(v)].fetch_add(1, Ordering::AcqRel);
+        bump(v);
         std::thread::Builder::new().name(format!("venue-{}", v.key())).spawn(move || mix::worker(v)).ok();
     }
 }
