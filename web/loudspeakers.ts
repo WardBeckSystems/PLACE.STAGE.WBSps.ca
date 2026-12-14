@@ -36,7 +36,7 @@ import { ShownTimer, shownFrames } from '../../src/modules/visible-loop';
 import { squareVuSvg, moveDial, SQVU_DEFS } from '../../src/modules/square-vu';
 import { dotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
-import { ELMA_KNOB } from '../../src/modules/elma-knob';
+import { ELMA_GAIN } from '../../src/modules/elma-knob';
 import { elmaKnobSvg } from '../../src/modules/insert-rack';
 import { wink } from '../../src/modules/wink';
 import { onPlacement } from '../../src/modules/venue/current';
@@ -157,7 +157,7 @@ function m495(z: Zone, online: boolean): string {
       <div class="ls-keys ls-src">${limiter}${keys}</div>
       ${other}
       <div class="ls-keys ls-ctl">
-        <div class="ls-dim"><div class="wr-pan ls-dim-knob" style="--rot:${dimRot(z.dim_db ?? -20)}deg">${ELMA_KNOB}
+        <div class="ls-dim"><div class="wr-pan ls-dim-knob" style="--rot:${dimRot(z.dim_db ?? -20)}deg">${ELMA_GAIN}
           <input type="range" class="wr-mix-pan" data-ls-dim="${z.n}" min="${DIM[0]}" max="${DIM[1]}" step="1" value="${z.dim_db ?? -20}" aria-label="${esc(`${z.name} DIM level`)}" title="${esc(`DIM LEVEL ${fmt(z.dim_db ?? -20)}: how much quieter DIM makes it (double-click: −20 dB)`)}"${online ? '' : ' disabled'}></div>
           <span class="mf-lbl">DIM LVL</span>${ambKey(z, online)}</div>
         ${rowR('MUTE', wink(`data-ls-k="mute" data-ls-zone="${z.n}"`, z.mute, 'MUTE (the relay; its LED lit)', true))}
@@ -165,7 +165,7 @@ function m495(z: Zone, online: boolean): string {
         ${rowR('MONO', wink(`data-ls-k="mono" data-ls-zone="${z.n}"`, z.mono, 'MONO'))}
         ${rowR('TALK', wink(`data-ls-talk="${z.n}"`, z.talk || !!z.keyed, `TALK (held): ${tb} to these loudspeakers, the programme dipped 15 dB`, true))}
       </div>
-      <div class="wr-pan ls-level" style="--rot:${rot(z.level_db)}deg">${ELMA_KNOB}
+      <div class="wr-pan ls-level" style="--rot:${rot(z.level_db)}deg">${ELMA_GAIN}
         <input type="range" class="wr-mix-pan" data-ls-level="${z.n}" min="${LEVEL[0]}" max="${LEVEL[1]}" step="0.5" value="${z.level_db}" aria-label="${esc(`${z.name} level`)}" title="${esc(`LEVEL ${fmt(z.level_db)} (double-click: 0 dB)`)}"${online ? '' : ' disabled'}></div>
       <span class="mf-lbl">LEVEL</span>
     </div>
