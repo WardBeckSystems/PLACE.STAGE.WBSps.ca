@@ -22,8 +22,8 @@
  * - Click a column to pick it.
  */
 
-import { demoOn, demoDb, demoOutDb, vuOf, drawColumn, litMask } from '../../src/modules/venue/meter-column';
-import { glowBox, textPic } from '../../src/modules/venue/glow-pics';
+import { demoOn, demoDb, demoOutDb, vuOf, drawColumn, litMask } from '../../../../src/modules/venue/meter-column';
+import { glowBox, textPic } from '../../../../src/modules/venue/glow-pics';
 import { stage, posName, tall, dbOf, fmtDb, type Pos, type Format } from './stage';
 
 // The set, in metres: half its width, its depth, the riser (upstage of RISER_Y, RISER_H high), the tallest column,

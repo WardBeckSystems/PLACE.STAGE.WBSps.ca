@@ -12,11 +12,11 @@
  * set.ts use it.
  */
 
-import { onState } from '../../src/state/statebase';
-import { refill } from '../../src/modules/masking-tape';
-import { ShownTimer } from '../../src/modules/visible-loop';
-import { inputOf, setInput, shareInputs } from '../../src/modules/venue/inputs';
-import { tapBase } from '../../src/core/tap-base';
+import { onState } from '../../../../src/state/statebase';
+import { refill } from '../../../../src/modules/masking-tape';
+import { ShownTimer } from '../../../../src/modules/visible-loop';
+import { inputOf, setInput, shareInputs } from '../../../../src/modules/venue/inputs';
+import { tapBase } from '../../../../src/core/tap-base';
 
 /** The Tap's address. */
 const DAEMON = tapBase();

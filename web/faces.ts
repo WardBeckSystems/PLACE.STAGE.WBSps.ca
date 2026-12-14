@@ -14,12 +14,12 @@
  * index.ts uses it.
  */
 
-import { demoScrew } from '../../src/modules/venue/meter-column';
-import { PPP, pushOfY } from '../../src/modules/venue/faces';
-import type { Panel, PanelKnob } from '../../src/modules/insert-rack';
-import { panelHtml, vuSize } from '../../src/modules/insert-rack';
-import { racks } from '../../src/audio/engine/racks';
-import { flowOptions } from '../../src/modules/flow-options';
+import { demoScrew } from '../../../../src/modules/venue/meter-column';
+import { PPP, pushOfY } from '../../../../src/modules/venue/faces';
+import type { Panel, PanelKnob } from '../../../../src/modules/insert-rack';
+import { panelHtml, vuSize } from '../../../../src/modules/insert-rack';
+import { racks } from '../../../../src/audio/engine/racks';
+import { flowOptions } from '../../../../src/modules/flow-options';
 import { stage, FORMATS, OUTS, LEVEL, fmtDb } from './stage';
 
 /** The width of one module, in mm (8 HP). Why: the panels are drawn in mm. */

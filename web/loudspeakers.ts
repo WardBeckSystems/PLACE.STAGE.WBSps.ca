@@ -32,17 +32,17 @@
  * The face imports the Elma knob and the wink key through the XTM shell (src/modules/elma-knob.ts, src/modules/wink.ts).
  */
 
-import { ShownTimer, shownFrames } from '../../src/modules/visible-loop';
-import { squareVuSvg, moveDial, SQVU_DEFS } from '../../src/modules/square-vu';
-import { dotName } from '../../src/views/xtm/lib/dot-name';
-import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
-import { ELMA_GAIN } from '../../src/modules/elma-knob';
-import { elmaKnobSvg } from '../../src/modules/insert-rack';
-import { wink } from '../../src/modules/wink';
-import { onPlacement } from '../../src/modules/venue/current';
-import { tapBase } from '../../src/core/tap-base';
-import { racks } from '../../src/audio/engine/racks';
-import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../../src/views/xtm/lib/dot-select';
+import { ShownTimer, shownFrames } from '../../../../src/modules/visible-loop';
+import { squareVuSvg, moveDial, SQVU_DEFS } from '../../../../src/modules/square-vu';
+import { dotName } from '../../../../src/views/xtm/lib/dot-name';
+import { openDotKeyboard } from '../../../../src/views/xtm/lib/dot-keyboard';
+import { ELMA_GAIN } from '../../../../src/modules/elma-knob';
+import { elmaKnobSvg } from '../../../../src/modules/insert-rack';
+import { wink } from '../../../../src/modules/wink';
+import { onPlacement } from '../../../../src/modules/venue/current';
+import { tapBase } from '../../../../src/core/tap-base';
+import { racks } from '../../../../src/audio/engine/racks';
+import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../../../../src/views/xtm/lib/dot-select';
 
 /** The Tap's address. */
 const DAEMON = tapBase();

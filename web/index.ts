@@ -12,19 +12,19 @@
  * faces.ts draws the modules. Without the Tap, the rack is dim.
  */
 
-import { PPP, pushOfY, yOfPush } from '../../src/modules/venue/faces';
-import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../src/modules/insert-rack';
-import { knobDragT, wheelT } from '../../src/modules/knob-drag';
-import { racks } from '../../src/audio/engine/racks';
-import { shownFrames, drawWhenShown } from '../../src/modules/visible-loop';
-import { setDotName } from '../../src/views/xtm/lib/dot-name';
-import { openDotKeyboard, type DotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
+import { PPP, pushOfY, yOfPush } from '../../../../src/modules/venue/faces';
+import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../../../src/modules/insert-rack';
+import { knobDragT, wheelT } from '../../../../src/modules/knob-drag';
+import { racks } from '../../../../src/audio/engine/racks';
+import { shownFrames, drawWhenShown } from '../../../../src/modules/visible-loop';
+import { setDotName } from '../../../../src/views/xtm/lib/dot-name';
+import { openDotKeyboard, type DotKeyboard } from '../../../../src/views/xtm/lib/dot-keyboard';
 import { stage, NAMES, posName, setPosName, POSITIONS, FORMATS, MASTERS } from './stage';
-import { demoOn, demoDb, demoOutDb, installDemo } from '../../src/modules/venue/meter-column';
+import { demoOn, demoDb, demoOutDb, installDemo } from '../../../../src/modules/venue/meter-column';
 import { setHtml, positionHtml, masterHtml, levelKnob, masterKnob } from './faces';
 import { StageSet } from './set';
-import { sayPlace, placementPicked } from '../../src/modules/venue/current';
-import { onState } from '../../src/state/statebase';
+import { sayPlace, placementPicked } from '../../../../src/modules/venue/current';
+import { onState } from '../../../../src/state/statebase';
 import { OUTS } from './stage';
 
 /**
