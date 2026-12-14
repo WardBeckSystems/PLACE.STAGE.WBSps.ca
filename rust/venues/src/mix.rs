@@ -5,7 +5,7 @@
 //! Why a separate file: the audio path is a different job from the API and the state (lib.rs). lib.rs uses
 //! `worker` (in `start`) and `split_src` (to check a POST).
 
-use super::{idx, level_gain, lock, out_id, out_label, place, rest, Position, LEVEL_RANGE, REV};
+use super::{idx, level_gain, lock, out_id, out_label, place, rest, retire, unused, Position, LEVEL_RANGE, REV};
 use crate::{channels_of, delay_s, distance_gain, pan, picked, room, zones, Venue};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -185,6 +185,20 @@ fn ensure_out(v: Venue, ch: usize) -> Arc<MxlFlow> {
     wbs_log::info("venues", &format!("writing {id} ({ch} ch)"));
     s.master.out = Some(f.clone());
     f
+}
+
+/// Makes the output flows of place `v` (its mix and each zone), unborn until a reader wants one.
+///
+/// Why: a place that does not run still lists its flows; a reader's want gives the flow its ring, and that wakes the
+/// place (lib.rs `wanted`, Tap #38).
+pub(super) fn outputs(v: Venue) {
+    let ch = channels_of(&lock(place(v)).master.format.clone());
+    ensure_out(v, ch);
+    let mut s = lock(place(v));
+    for (k, z) in s.zones.iter_mut().enumerate() {
+        let w = z.out.as_ref().map(|f| f.channel_count).unwrap_or(if z.src == zones::MIX { ch } else { 2 });
+        zones::ensure(v, k, z, w);
+    }
 }
 
 /// Delays one block of a position: it writes the block into the delay line and reads it back `late` samples ago.
@@ -383,6 +397,11 @@ pub(super) fn worker(v: Venue) {
             // One block each REST_WAKE keeps the outputs clocked (a write ends at the clock: a longer wait would
             // slip the flow). A change of the place (REV: position, zone, pick) ends the rest at once (Tap #38).
             rest(v, seen, REST_WAKE);
+            // A place not in use (no source, nothing reads its flows) stops after its tail; a first source or reader
+            // starts it again (lib.rs wake, Tap #38). Its flows stay listed, unborn.
+            if unused(v) && retire(v) {
+                return;
+            }
             continue;
         }
         resting = false;

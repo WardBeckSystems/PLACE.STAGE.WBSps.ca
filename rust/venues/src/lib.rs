@@ -491,24 +491,93 @@ pub fn post(v: Venue, d: &Map<String, Value>) -> Result<Value, String> {
         }
     }
     save();
+    // A first source (or TALK) starts the place at once; the watch would take up to 1 s.
+    if STARTED.get().is_some() {
+        wake(v);
+    }
     Ok(status(v))
 }
 
 /// Set one time, when the places start. Why: `start` must spawn the workers only one time.
 static STARTED: OnceLock<()> = OnceLock::new();
 
-/// Starts the places: it restores the saved settings and starts one worker thread for each place.
+/// True while the worker thread of a place runs. Why: a place in use has one worker, a place not in use none
+/// (Ward-Beck-Audio-Tap#38).
+static RUNNING: [std::sync::atomic::AtomicBool; VENUES.len()] = [const { std::sync::atomic::AtomicBool::new(false) }; VENUES.len()];
+
+/// Tells if place `v` is in use: a position has a source (the place is picked: PLACEMENT, SPORTS and PLACES send
+/// their positions), TALK is held on a zone, or something reads the place's mix or one of its zones (the flow is
+/// born: the router, a transmitter, a meter, a page).
 ///
-/// Why: plugin.rs calls it when the MXL engine is up. A second call does nothing.
+/// Why: fifteen places each ran a worker, picked or not (Ward-Beck-Audio-Tap#38: "places start a worker only when
+/// picked"). A zone's own sources do not count: every zone takes the console's master by default (zones::SRC0), and a
+/// zone that nothing reads is heard by nobody. Once a reader wants a zone, its flow is born and the place runs.
+fn wanted(v: Venue) -> bool {
+    let s = lock(place(v));
+    let born = |f: &Option<Arc<MxlFlow>>| f.as_ref().is_some_and(|f| f.is_born());
+    s.positions.iter().any(|p| !p.flow.is_empty()) || s.zones.iter().any(|z| z.talk || born(&z.out)) || born(&s.master.out)
+}
+
+/// Starts the worker of place `v` when it is in use and has none. Gives true when a worker runs now.
+///
+/// Why: a POST, the watch of the places and `start` call it; the worker stops itself when the place is no longer in
+/// use and its tail has rung out (mix.rs).
+fn wake(v: Venue) -> bool {
+    if RUNNING[idx(v)].load(Ordering::Acquire) {
+        return true;
+    }
+    if !wanted(v) || RUNNING[idx(v)].swap(true, Ordering::AcqRel) {
+        return RUNNING[idx(v)].load(Ordering::Acquire);
+    }
+    bump(v);
+    if std::thread::Builder::new().name(format!("venue-{}", v.key())).spawn(move || mix::worker(v)).is_err() {
+        RUNNING[idx(v)].store(false, Ordering::Release);
+        return false;
+    }
+    wbs_log::info("venues", &format!("{}: in use, its worker starts", v.name()));
+    true
+}
+
+/// Ends the worker of place `v` (called by the worker itself, at rest). Gives false when the place came into use
+/// in the meantime: the worker then goes on. Why: no change between the look and the stop is lost.
+pub(crate) fn retire(v: Venue) -> bool {
+    RUNNING[idx(v)].store(false, Ordering::Release);
+    if wanted(v) && RUNNING[idx(v)].compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+        return false;
+    }
+    wbs_log::info("venues", &format!("{}: not in use, its worker stops", v.name()));
+    true
+}
+
+/// Tells if a worker may stop: the place is not in use. Why: mix.rs asks it at rest, before `retire`.
+pub(crate) fn unused(v: Venue) -> bool {
+    !wanted(v)
+}
+
+/// Starts the places: it restores the saved settings, makes the output flows of each place (unborn: no ring until a
+/// reader wants one) and starts the worker of each place in use. A watch thread starts a place when it comes into
+/// use by a reader (its flow is born).
+///
+/// Why: plugin.rs calls it when the MXL engine is up. A second call does nothing. The flows are made here so that
+/// the router and the transmitters find a place that does not run, and their want wakes it (Tap #38).
 pub fn start() {
     if STARTED.set(()).is_err() {
         return;
     }
     store::restore();
     for v in VENUES {
-        bump(v);
-        std::thread::Builder::new().name(format!("venue-{}", v.key())).spawn(move || mix::worker(v)).ok();
+        mix::outputs(v);
+        wake(v);
     }
+    std::thread::Builder::new()
+        .name("venues-watch".into())
+        .spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            for v in VENUES {
+                wake(v);
+            }
+        })
+        .ok();
 }
 
 #[cfg(test)]
@@ -524,6 +593,39 @@ mod tests {
         assert_eq!(out_id(Venue::Stadium), "wbs-stadium-mix");
     }
 
+
+    /// A place is in use with a position source, with TALK held, or when a reader wants its mix or a zone (the flow
+    /// is born). The default zone source (the console's master) alone does not run it (Tap #38).
+    #[test]
+    fn a_place_runs_only_in_use() {
+        let v = Venue::Swimming;
+        assert!(!wanted(v), "nothing routed, nothing reads: no worker");
+        assert!(lock(place(v)).zones.iter().all(|z| z.src == zones::SRC0), "zones take the master by default");
+        lock(place(v)).positions[2].flow = "wbs-flow-x".into();
+        assert!(wanted(v), "a position source");
+        lock(place(v)).positions[2].flow.clear();
+        lock(place(v)).zones[0].talk = true;
+        assert!(wanted(v), "TALK held");
+        lock(place(v)).zones[0].talk = false;
+        let dir = std::env::temp_dir().join(format!("wbs-venues-born-{}", std::process::id()));
+        let f = Arc::new(MxlFlow::new(&dir.to_string_lossy(), "test", "wbs-swimming-zone-1", "Z", 48000, 2, 4800, 256, "rack"));
+        lock(place(v)).zones[0].out = Some(f.clone());
+        assert!(!wanted(v), "a listed, unborn zone: nobody reads it");
+        f.birth();
+        assert!(wanted(v), "a reader wants the zone");
+        lock(place(v)).zones[0].out = None;
+        f.close();
+        let _ = std::fs::remove_dir_all(&dir);
+        // A worker that looks at rest stops when the place is idle, and goes on when it came into use.
+        RUNNING[idx(v)].store(true, Ordering::Release);
+        assert!(unused(v) && retire(v) && !RUNNING[idx(v)].load(Ordering::Acquire));
+        RUNNING[idx(v)].store(true, Ordering::Release);
+        lock(place(v)).positions[0].flow = "wbs-flow-y".into();
+        assert!(!retire(v), "came into use: the worker goes on");
+        assert!(RUNNING[idx(v)].load(Ordering::Acquire));
+        lock(place(v)).positions[0].flow.clear();
+        RUNNING[idx(v)].store(false, Ordering::Release);
+    }
 
     #[test]
     fn each_field_keeps_its_marks() {
