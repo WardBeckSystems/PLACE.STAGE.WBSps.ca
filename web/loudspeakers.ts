@@ -61,6 +61,8 @@ export interface Zone {
   mute: boolean; dim: boolean; dim_db?: number; mono: boolean; talk: boolean; keyed?: boolean; key_flow?: string; out_flow: string; out_dbfs: number[];
   /** The LIMITER (the M466's): LIM, LIMIT THLD (panel dB, 0 = −20 dBFS), RLS (s), its gain reduction and lamps. */
   lim?: boolean; lim_thld_db?: number; lim_rls_s?: number; lim_gr_db?: number; lim_led?: boolean; led6?: boolean; led12?: boolean;
+  /** RMS, the M466R before it (XTM.WBSps.ca#139): in, RMS THLD (dBFS RMS), RMS WIN (s), its gain reduction and lamp. */
+  rms?: boolean; rms_thld_db?: number; rms_win_s?: number; rms_gr_db?: number; rms_led?: boolean;
   /** AMB, the M417: in, its sensing microphone (flow) and label, its settings (mode 0 CONT / 1 GATED …), its gain now. */
   amb?: boolean; amb_src?: string; amb_label?: string; amb_settings?: { mode?: number }; amb_gain_db?: number; amb_noise_db?: number;
 }
@@ -79,6 +81,11 @@ const dimRot = (db: number) => ((Math.max(DIM[0], Math.min(DIM[1], db)) - DIM[0]
 const THLD: [number, number] = [0, 20];
 /** The LIMIT THLD of a new zone (the Tap's limiter.rs THLD0): +18, −2 dBFS. */
 const THLD0 = 18;
+/** The range and new-zone value of RMS THLD, dBFS RMS (the Tap's limiter.rs RMS_THLD_RANGE, RMS_THLD0). */
+const RMS_THLD: [number, number] = [-40, 0];
+const RMS_THLD0 = -10;
+/** Gives the knob angle of an RMS THLD. Why: the knob shows the Tap's value. */
+const rmsRot = (db: number) => ((Math.max(RMS_THLD[0], Math.min(RMS_THLD[1], db)) - RMS_THLD[0]) / (RMS_THLD[1] - RMS_THLD[0])) * 270 - 135;
 /** The range of RLS, in seconds, as on the M466 (a log knob). */
 const RLS: [number, number] = [0.1, 5];
 /** Gives the rotation of the LIMIT THLD knob, in degrees. */
@@ -123,6 +130,9 @@ function m495(z: Zone, online: boolean): string {
   const thld = z.lim_thld_db ?? THLD0, rls = z.lim_rls_s ?? 0.5, off = online ? '' : ' disabled';
   const limWink = wink(`data-ls-k="lim" data-ls-zone="${z.n}"`, z.lim ?? true, 'LIM: the limiter in (out: no limiter)', true);
   const limKey = online ? limWink.replace(' disabled', '') : limWink;
+  // RMS: the M466R RMS Limiter before LIM, the slow (thermal) limit (XTM.WBSps.ca#139); out until pressed in.
+  const rmsT = z.rms_thld_db ?? RMS_THLD0;
+  const rmsWink = wink(`data-ls-k="rms" data-ls-zone="${z.n}"`, !!z.rms, 'RMS: the slow RMS limiter in, before LIM (the loudspeakers\' long-term power)', true);
   const lamp = (k: string, colour: string, title: string) => `<i class="ir-led ir-led-${colour}" data-ls-lamp="${k}" title="${esc(title)}"></i>`;
   const limiter = `<div class="ls-lim">
         <span class="ls-lim-leds">${lamp('led12', 'amber', 'LIMIT 12: it takes 12 dB or more')}<b>12</b>${lamp('led6', 'green', 'LIMIT 6: it takes 6 dB or more')}<b>6</b></span>
@@ -135,6 +145,10 @@ function m495(z: Zone, online: boolean): string {
         <div class="wr-pan ls-lim-knob" style="--rot:${rlsT(rls) * 270 - 135}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
           <input type="range" class="wr-mix-pan" data-ls-rls="${z.n}" min="0" max="1" step="0.01" value="${rlsT(rls).toFixed(2)}" aria-label="${esc(`${z.name} limiter RLS`)}" title="${esc(`RLS ${rls} s: the limiter's release (double-click: 0.5 s)`)}"${off}></div>
         <span class="mf-lbl">RLS</span>
+        <span class="ls-lim-key ls-rms">${lamp('rms_led', 'red', 'RMS: the RMS limiter is taking 1 dB or more')}${online ? rmsWink.replace(' disabled', '') : rmsWink}</span>
+        <div class="wr-pan ls-lim-knob" style="--rot:${rmsRot(rmsT)}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
+          <input type="range" class="wr-mix-pan" data-ls-rmst="${z.n}" min="${RMS_THLD[0]}" max="${RMS_THLD[1]}" step="0.5" value="${rmsT}" aria-label="${esc(`${z.name} RMS THLD`)}" title="${esc(`RMS THLD ${rmsT} dBFS RMS over ${z.rms_win_s ?? 1} s: the loudspeakers' long-term power (double-click: ${RMS_THLD0})`)}"${off}></div>
+        <span class="mf-lbl">RMS THLD</span>
       </div>`;
   return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${z.n}" aria-label="${esc(`M495 ${z.name}`)}">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M495</span></div>
@@ -221,7 +235,7 @@ export class LoudspeakersView {
       }
       const b = t.closest<HTMLElement>('[data-ls-k]');
       if (b) {
-        const z = this.zones[+b.dataset.lsZone! - 1], k = b.dataset.lsK as 'mute' | 'dim' | 'mono' | 'lim';
+        const z = this.zones[+b.dataset.lsZone! - 1], k = b.dataset.lsK as 'mute' | 'dim' | 'mono' | 'lim' | 'rms';
         // LIM is in until it is pressed out (a Tap without the limiter gives no `lim`).
         if (z) this.set(z, { [k]: !(z[k] ?? k === 'lim') });
       }
@@ -229,7 +243,7 @@ export class LoudspeakersView {
     // TALK: held.
     this.el.addEventListener('pointerdown', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-ls-talk]');
-      if (!t) { if ((e.target as HTMLElement).closest('[data-ls-level], [data-ls-dim], [data-ls-thld], [data-ls-rls]')) this.held = true; return; }
+      if (!t) { if ((e.target as HTMLElement).closest('[data-ls-level], [data-ls-dim], [data-ls-thld], [data-ls-rls], [data-ls-rmst]')) this.held = true; return; }
       const z = this.zones[+t.dataset.lsTalk! - 1];
       if (!z) return;
       e.preventDefault();
@@ -252,6 +266,12 @@ export class LoudspeakersView {
       if (th) {
         th.closest<HTMLElement>('.wr-pan')?.style.setProperty('--rot', `${thldRot(+th.value)}deg`);
         this.post({ zone: +th.dataset.lsThld!, lim_thld_db: +th.value });
+        return;
+      }
+      const rt = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-rmst]');
+      if (rt) {
+        rt.closest<HTMLElement>('.wr-pan')?.style.setProperty('--rot', `${rmsRot(+rt.value)}deg`);
+        this.post({ zone: +rt.dataset.lsRmst!, rms_thld_db: +rt.value });
         return;
       }
       const rl = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-rls]');
@@ -281,6 +301,8 @@ export class LoudspeakersView {
       if (th) { th.value = String(THLD0); this.post({ zone: +th.dataset.lsThld!, lim_thld_db: THLD0 }); }
       const rl = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-rls]');
       if (rl) { rl.value = rlsT(0.5).toFixed(2); this.post({ zone: +rl.dataset.lsRls!, lim_rls_s: 0.5 }); }
+      const rt = (e.target as HTMLElement).closest<HTMLInputElement>('[data-ls-rmst]');
+      if (rt) { rt.value = String(RMS_THLD0); this.post({ zone: +rt.dataset.lsRmst!, rms_thld_db: RMS_THLD0 }); }
     });
     this.render();
     return this;
@@ -342,7 +364,7 @@ export class LoudspeakersView {
     try {
       if (localStorage.getItem(COMS_ZONES) !== zones) { localStorage.setItem(COMS_ZONES, zones); window.dispatchEvent(new Event('xtm-coms-zones')); }
     } catch { /* none */ }
-    const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.dim_db, z.mono, z.talk, z.keyed, z.level_db, z.lim, z.lim_thld_db, z.lim_rls_s, z.amb, z.amb_src, z.amb_label, z.amb_settings?.mode])]);
+    const shape = JSON.stringify([this.online, this.zones.map((z) => [z.name, z.src, z.label, z.tb_src, z.mute, z.dim, z.dim_db, z.mono, z.talk, z.keyed, z.level_db, z.lim, z.lim_thld_db, z.lim_rls_s, z.rms, z.rms_thld_db, z.amb, z.amb_src, z.amb_label, z.amb_settings?.mode])]);
     if (shape !== this.shape && !this.held) { this.shape = shape; this.render(); }
   }
 
@@ -363,7 +385,7 @@ export class LoudspeakersView {
   private paint(): void {
     // The lamps change too often to draw the module again: only their `lit` (if it glows it goes).
     this.el.querySelectorAll<HTMLElement>('[data-ls-lamp]').forEach((l) => {
-      const z = this.zones[+(l.closest<HTMLElement>('[data-ls]')?.dataset.ls ?? 0) - 1], k = l.dataset.lsLamp as 'lim_led' | 'led6' | 'led12';
+      const z = this.zones[+(l.closest<HTMLElement>('[data-ls]')?.dataset.ls ?? 0) - 1], k = l.dataset.lsLamp as 'lim_led' | 'led6' | 'led12' | 'rms_led';
       l.classList.toggle('lit', this.online && !!z?.[k]);
     });
     this.el.querySelectorAll<HTMLElement>('[data-ls-vu]').forEach((v) => {

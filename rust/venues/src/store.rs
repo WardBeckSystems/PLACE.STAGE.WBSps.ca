@@ -28,6 +28,7 @@ pub(super) fn save() {
             "zones": s.zones.iter().map(|z| json!({"name": z.name, "x": z.x, "y": z.y, "src": z.src, "tb_src": z.tb_src, "level_db": z.level_db,
                 "mute": z.mute, "dim": z.dim, "dim_db": z.dim_db, "mono": z.mono,
                 "lim": z.lim.on, "lim_thld_db": z.lim.thld_db, "lim_rls_s": z.lim.rls_s,
+                "rms": z.lim.rms_on, "rms_thld_db": z.lim.rms_thld_db, "rms_win_s": z.lim.rms_win_s,
                 "amb": z.amb.on, "amb_src": z.amb_src, "amb_settings": z.amb.dsp.settings()})).collect::<Vec<_>>(),
         });
         if let Some(p) = picked(v) {
@@ -83,6 +84,8 @@ pub(super) fn restore() {
                 z.dim_db = f(q, "dim_db", zones::DIM_DB).clamp(zones::DIM_RANGE[0], zones::DIM_RANGE[1]);
                 // A zone saved before the limiter gets it in, at its defaults (limiter.rs).
                 z.lim.set(Some(q.get("lim").and_then(Value::as_bool).unwrap_or(true)), Some(f(q, "lim_thld_db", limiter::THLD0)), Some(f(q, "lim_rls_s", limiter::RLS0)));
+                // The M466R RMS stage: out in a zone saved before it.
+                z.lim.set_rms(Some(b("rms")), Some(f(q, "rms_thld_db", limiter::RMS_THLD0)), Some(f(q, "rms_win_s", limiter::RMS_WIN0)));
                 // AMB (the M417): out, with no sensing microphone, in a zone saved before it.
                 z.amb_src = q.get("amb_src").and_then(Value::as_str).unwrap_or_default().to_string();
                 z.amb.on = b("amb");

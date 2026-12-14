@@ -61,11 +61,11 @@
 //! - POST /api/sports | /api/places also: {pick: {key, name, half: [w, d] m, near m, room: [a, b] | null, hall, late,
 //!   home: [[x, y]] ×16}}. Their GET gives {pick: {key, name}}.
 //! - POST the zones of the PA (zones.rs, an M495 each on the XTM): {zone: 1…16, src?, tb_src?, level_db?, mute?, dim?,
-//!   dim_db? (−40 … −3), mono?, talk?, lim?, lim_thld_db? (0 … +20, 0 = −20 dBFS), lim_rls_s? (0.1 … 5), x?, y?, name?,
+//!   dim_db? (−40 … −3), mono?, talk?, lim?, lim_thld_db? (0 … +20, 0 = −20 dBFS), lim_rls_s? (0.1 … 5), rms?, rms_thld_db? (−40 … 0 dBFS RMS), rms_win_s? (0.1 … 10), x?, y?, name?,
 //!   home?: true, amb?: bool, amb_src?: flow (the M417's sensing microphone), amb_settings?: {mode, ratio, max_gain_db,
 //!   response_s, ref_db, leak_db, set}}, {zone_add: name?}, {zone_remove: 1…16}.
 //! - GET also gives zones: [{n, name, x, y, home: [x, y], src, label, tb_src, tb_label, level_db, mute, dim, dim_db,
-//!   mono, talk, keyed, key_flow, channels, out_flow, out_dbfs, lim, lim_thld_db, lim_rls_s, lim_gr_db, lim_led, led6,
+//!   mono, talk, keyed, key_flow, channels, out_flow, out_dbfs, lim, lim_thld_db, lim_rls_s, lim_gr_db, lim_led, led6, rms, rms_thld_db, rms_win_s, rms_gr_db, rms_led,
 //!   led12, amb, amb_src, amb_label, amb_settings, amb_gain_db, amb_noise_db, amb_sampling}], zones_max, subs: [flow] ×8.
 //! - The talkback of a zone ("" tb_src) is its M718P Paging Router flow (wbs-paging-zone-<n>): its pages, else its key
 //!   on the intercom, COMS ZONE<n> (wbs-coms-zone<n>), passed through. The zone hears
@@ -378,6 +378,8 @@ fn post_zone(v: Venue, d: &Map<String, Value>) -> Result<(), String> {
     }
     let lim = d.get("lim").map(wbs_pyshim::truthy);
     z.lim.set(lim, num(d, "lim_thld_db", limiter::THLD_RANGE)?, num(d, "lim_rls_s", limiter::RLS_RANGE)?);
+    let rms = d.get("rms").map(wbs_pyshim::truthy);
+    z.lim.set_rms(rms, num(d, "rms_thld_db", limiter::RMS_THLD_RANGE)?, num(d, "rms_win_s", limiter::RMS_WIN_RANGE)?);
     for (k, b) in [("mute", &mut z.mute), ("dim", &mut z.dim), ("mono", &mut z.mono), ("talk", &mut z.talk)] {
         if let Some(o) = d.get(k) {
             *b = wbs_pyshim::truthy(o);
