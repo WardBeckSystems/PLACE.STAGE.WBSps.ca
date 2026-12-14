@@ -14,6 +14,7 @@
 
 import { PPP, pushOfY, yOfPush } from '../../src/modules/venue/faces';
 import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../src/modules/insert-rack';
+import { knobDragT, wheelT } from '../../src/modules/knob-drag';
 import { racks } from '../../src/audio/engine/racks';
 import { shownFrames, drawWhenShown } from '../../src/modules/visible-loop';
 import { setDotName } from '../../src/views/xtm/lib/dot-name';
@@ -142,31 +143,25 @@ export class StageView {
     knob.title = `${k.k.label} ${k.k.fmt!(v)}`;
   }
 
-  /** Turns a knob by a vertical drag (160 px = the full turn). Why: the knobs on the panels follow the pointer. */
+  /** Turns a knob by the drag law (src/modules/knob-drag.ts). Why: the knobs on the panels follow the pointer. */
   private drag(e: PointerEvent): void {
     const knob = (e.target as HTMLElement).closest<HTMLElement>('.ir-knob[data-ir-mod]');
     if (!knob || !stage.online) return;
     const k = this.knobOf(knob.dataset.irMod!, knob.dataset.irKey!);
     if (!k) return;
-    e.preventDefault();
-    knob.setPointerCapture(e.pointerId);
     this.dragging = true;
-    const y0 = e.clientY, start = toT(k.k, k.now);
-    const move = (m: PointerEvent) => this.turn(knob, start + (y0 - m.clientY) / 160);
-    const up = () => { knob.removeEventListener('pointermove', move); this.dragging = false; this.render(); };
-    knob.addEventListener('pointermove', move);
-    knob.addEventListener('pointerup', up, { once: true });
-    knob.addEventListener('pointercancel', up, { once: true });
+    knobDragT(e, knob, k.k, toT(k.k, k.now), (t) => this.turn(knob, t), () => { this.dragging = false; this.render(); });
   }
 
-  /** Turns a knob by the wheel (2 % for each step). Why: fine changes without a drag. */
+  /** Turns a knob by the wheel (1 % a notch, or a step). Why: fine changes without a drag. */
   private wheel(e: WheelEvent): void {
     const knob = (e.target as HTMLElement).closest<HTMLElement>('.ir-knob[data-ir-mod]');
     if (!knob || !stage.online) return;
     const k = this.knobOf(knob.dataset.irMod!, knob.dataset.irKey!);
     if (!k) return;
     e.preventDefault();
-    this.turn(knob, toT(k.k, k.now) + (e.deltaY < 0 ? 0.02 : -0.02));
+    const d = wheelT(e, k.k);
+    if (d) this.turn(knob, toT(k.k, k.now) + d);
   }
 
   /**
