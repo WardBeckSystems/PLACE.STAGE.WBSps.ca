@@ -608,7 +608,8 @@ mod tests {
         assert!(wanted(v), "TALK held");
         lock(place(v)).zones[0].talk = false;
         let dir = std::env::temp_dir().join(format!("wbs-venues-born-{}", std::process::id()));
-        let f = Arc::new(MxlFlow::new(&dir.to_string_lossy(), "test", "wbs-swimming-zone-1", "Z", 48000, 2, 4800, 256, "rack"));
+        // new_unborn: in a test of the whole workspace, `new` gives a born flow (the test feature of another crate).
+        let f = Arc::new(MxlFlow::new_unborn(&dir.to_string_lossy(), "test", "wbs-swimming-zone-1", "Z", 48000, 2, 4800, 256, "rack"));
         lock(place(v)).zones[0].out = Some(f.clone());
         assert!(!wanted(v), "a listed, unborn zone: nobody reads it");
         f.birth();
