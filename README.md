@@ -11,7 +11,7 @@ PLACE.STAGE.WBSps.ca holds the **STAGE** of the Ward-Beck XTM and the Tap engine
 - The user asked for it (user, 2026-12-06: "a STAGE that is a 3D SET that has a BUNCH OF POSITIONS ON IT … the 3d
   space is where and how the mix is panned and how tall it is is how loud it is").
 
-## The STAGE rack
+## The STAGE bucket
 
 | Module | What it does |
 |---|---|
@@ -54,7 +54,7 @@ M477 RETURN:
 | RETURN LEVEL | The level of the mix (−60 dB = OFF … +10 dB). |
 | Click the module | The set shows the speakers of this return. |
 
-Without the Tap, the rack is dim and nothing moves.
+Without the Tap, the bucket is dim and nothing moves.
 
 ## The places
 
@@ -68,7 +68,7 @@ The faces of the places are in their own repositories:
 
 ## LOUDSPEAKERS: the PA zones
 
-Each zone of the picked place is one M495 Stereo Monitor Module (`web/loudspeakers.ts`), in racks of ten:
+Each zone of the picked place is one M495 Stereo Monitor Module (`web/loudspeakers.ts`), in buckets of ten:
 
 | Control | What it does |
 |---|---|

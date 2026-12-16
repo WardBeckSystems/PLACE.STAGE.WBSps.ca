@@ -27,7 +27,7 @@ the scratch folder. Add `--external` to check the outside links too.
 
 Start the Audio Tap (`http://localhost:8467`) and open the XTM.
 
-1. Open PLACEMENT → STAGE. Make sure that the rack shows the M456 (eight wide), the M456B and three M477.
+1. Open PLACEMENT → STAGE. Make sure that the bucket shows the M456 (eight wide), the M456B and three M477.
 2. Click a column. Make sure that the M456B shows its name and source. Push BACK / NEXT to step through the sixteen
    positions.
 3. Drag a column across the floor. Make sure that its pan follows (watch the M477 VU and the meters).
