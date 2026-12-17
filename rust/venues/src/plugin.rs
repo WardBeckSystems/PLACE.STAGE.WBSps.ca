@@ -31,7 +31,7 @@ impl Plugin for VenuesPlugin {
     fn endpoints(&self) -> Vec<wbs_plugin::Endpoint> {
         VENUES.into_iter().map(|v| wbs_plugin::Endpoint { path: format!("/api/{}", v.key()), get: true, post: true }).collect()
     }
-    /// Gives each place as a device. Its mix is the flow that it writes. Why: GET /api/plugins lists them.
+    /// Gives each place as a device. It reads the flows of its positions, and its mix is the flow that it writes. Why: GET /api/plugins lists them.
     fn devices(&self) -> Vec<wbs_plugin::Device> {
         VENUES
             .into_iter()
@@ -41,6 +41,8 @@ impl Plugin for VenuesPlugin {
                 kind: "place".into(),
                 on: true,
                 writes: vec![crate::out_id(v)],
+                // (the flow of each position that is on: the mix of a place is made of them)
+                reads: live_flows(&crate::status(v)),
                 endpoints: vec![format!("/api/{}", v.key())],
                 ..Default::default()
             })
@@ -57,6 +59,20 @@ impl Plugin for VenuesPlugin {
         let v = venue(path)?;
         Some(loads_obj(body).and_then(|d| crate::post(v, &d)).map(|r| json_reply(&r)))
     }
+}
+
+/// Gives the flows that the positions of a place read: each position that is on and has one, each flow once.
+///
+/// Why: the circuit board of a place meters its inputs from the device (XTM #165).
+fn live_flows(st: &serde_json::Value) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for p in st["positions"].as_array().into_iter().flatten() {
+        let f = p["flow"].as_str().unwrap_or("");
+        if !f.is_empty() && p["on"].as_bool().unwrap_or(false) && !v.iter().any(|x| x == f) {
+            v.push(f.to_string());
+        }
+    }
+    v
 }
 
 /// Plugs the places into the host: the routes and the signal path. It starts the places after 3 s.
@@ -130,6 +146,14 @@ fn zone_hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
 #[cfg(test)]
 mod tests {
     use wbs_plugin::path::Input;
+
+    /// A place names the flows of its positions: not an empty one, not one that is off, and each flow once (XTM #165).
+    #[test]
+    fn a_place_reads_the_flows_of_its_positions() {
+        let st = serde_json::json!({"positions": [
+            {"flow": "a", "on": true}, {"flow": "", "on": true}, {"flow": "b", "on": false}, {"flow": "c", "on": true}, {"flow": "a", "on": true}]});
+        assert_eq!(super::live_flows(&st), ["a", "c"]);
+    }
 
     /// Checks that a zone's path has its source and its talkback (XTM #25: no zone is an island on the signal map).
     #[test]
