@@ -23,7 +23,7 @@
  */
 
 import { demoOn, demoDb, demoOutDb, vuOf, drawColumn, litMask } from '../../../../src/modules/venue/meter-column';
-import { glowBox, textPic } from '../../../../src/modules/venue/glow-pics';
+import { glowBox, textPic, written, type TextBox } from '../../../../src/modules/venue/glow-pics';
 import { stage, posName, tall, dbOf, fmtDb, type Pos, type Format } from './stage';
 
 // The set, in metres: half its width, its depth, the riser (upstage of RISER_Y, RISER_H high), the tallest column,
@@ -258,7 +258,8 @@ export class StageSet {
     if (now === this.shown && !resized) return;
     this.shown = now;
     g.save(); g.globalCompositeOperation = 'copy'; g.drawImage(this.floor.cv, 0, 0); g.restore();
-    for (const op of ops) op();
+    // What the set says and where, for Placements.WBSps.ca/tools/check-set-labels.mjs.
+    (cv as HTMLCanvasElement & { xtmTexts?: TextBox[] }).xtmTexts = written(() => { for (const op of ops) op(); });
   }
 
   // ── Events ─────────────────────────────────────────────────────────────────────────────────────────────────────
