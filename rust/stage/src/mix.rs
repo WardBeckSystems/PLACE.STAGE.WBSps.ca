@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
+use wbs_rackio::lead::Lead;
 use wbs_rackio::{peaks, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
 
 /// The sample rate of the stage, in Hz.
@@ -40,6 +41,12 @@ impl In {
             a = MAX_BLOCK;
         }
         a
+    }
+    /// Lets all but the newest `n` frames go. Why: what waited in an input while it was not the clock is old audio.
+    fn keep(&mut self, n: usize) {
+        if let Some((h, len)) = self.r.as_ref().and_then(|r| r.head().map(|h| (h, r.len().max(1)))) {
+            self.cursor = (h + len - n.min(len)) % len;
+        }
     }
     /// Reads `n` samples and sums all channels to mono. Why: a position is one point on the stage.
     fn take_mono(&mut self, n: usize) -> Vec<f64> {
@@ -83,6 +90,21 @@ fn ensure_out(m: usize, ch: usize) -> Arc<MxlFlow> {
     f
 }
 
+/// Gives the frames to mix now (0: wait): an input that gives frames in real time is the clock, else the wall clock
+/// (wbs_rackio lead.rs).
+///
+/// Why: the first open input was the clock. When it was fed by the stage's own output, the mixer waited for itself for good
+/// (Ward-Beck-Audio-Tap#52).
+fn frames(ins: &mut [In], lead: &mut Lead, now: Instant) -> usize {
+    let avail: Vec<Option<usize>> = ins.iter_mut().map(|i| if i.r.is_some() { Some(i.avail()) } else { None }).collect();
+    let was = lead.at();
+    let n = lead.frames(&avail, MAX_BLOCK, now);
+    if let Some(i) = lead.at().filter(|_| lead.at() != was) {
+        ins[i].keep(n);
+    }
+    n
+}
+
 /// Runs the stage for ever: it opens the receivers, reads each block, pans it, and writes the three mixes.
 ///
 /// Why: the stage is one thread, so that all positions and all masters use the same clock. Gains move on a 10 ms
@@ -93,7 +115,7 @@ pub(super) fn worker() {
     let mut rev = u64::MAX;
     let mut ins: Vec<In> = Vec::new();
     let mut tries = Instant::now() - Duration::from_secs(10);
-    let mut quiet = Instant::now();
+    let mut lead = Lead::new(RATE, Instant::now());
     let step = ramp_step(RATE);
     loop {
         let now_rev = REV.load(Ordering::Acquire);
@@ -132,20 +154,7 @@ pub(super) fn worker() {
             }
             lock(stage()).error = why.join("; ");
         }
-        // The clock is the first open position. When no position is open, the clock is the wall clock (silence).
-        let n = match ins.iter().position(|i| i.r.is_some()) {
-            Some(lead) => {
-                quiet = Instant::now();
-                ins[lead].avail()
-            }
-            None => {
-                let n = (RATE as f64 * quiet.elapsed().as_secs_f64()) as usize;
-                if n > 0 {
-                    quiet = Instant::now();
-                }
-                n.min(MAX_BLOCK)
-            }
-        };
+        let n = frames(&mut ins, &mut lead, Instant::now());
         let formats: Vec<String> = lock(stage()).masters.iter().map(|x| x.format.clone()).collect();
         if n == 0 {
             if lock(stage()).masters.iter().any(|x| x.out.is_none()) {
@@ -180,6 +189,47 @@ pub(super) fn worker() {
         for (out, mix) in outs.iter().zip(&mixes) {
             wbs_mxl::write_planar(out, mix);
         }
-        std::thread::sleep(Duration::from_millis(2));
+        // On the wall clock (no input runs) a pass each 5 ms is enough.
+        std::thread::sleep(Duration::from_millis(if lead.at().is_some() { 2 } else { 5 }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first input is fed by the output of the mixer itself: the output runs on, in real time, with and
+    /// without another input (Ward-Beck-Audio-Tap#52).
+    #[test]
+    fn an_input_fed_by_its_own_output_does_not_stop_the_mixer() {
+        let dir = std::env::temp_dir().join(format!("wbs-stage-loop-{}", std::process::id()));
+        let flow = |id: &str| {
+            let f = Arc::new(MxlFlow::new(&dir.to_string_lossy(), "dom", id, id, 48000, 1, 480_000, 256, "rack"));
+            f.set_clock_locked(false);
+            f.birth();
+            f
+        };
+        let (out, src) = (flow("out"), flow("src"));
+        let mut ins: Vec<In> = [&out, &src].iter().map(|f| In { src: f.flow_id.clone(), r: Some(Reader::Own((*f).clone())), cursor: 0 }).collect();
+        let t0 = Instant::now();
+        let mut lead = Lead::new(48000, t0);
+        let mut all = 0;
+        // 5 s in steps of 5 ms; the other input comes after the first second.
+        for k in 1..=1000u64 {
+            if k > 200 {
+                wbs_mxl::write_planar(&src, &[vec![0.5; 240]]);
+            }
+            let n = frames(&mut ins, &mut lead, t0 + Duration::from_millis(5 * k));
+            for i in ins.iter_mut() {
+                let a = i.avail().min(n);
+                i.cursor = (i.cursor + a) % 480_000;
+            }
+            if n > 0 {
+                wbs_mxl::write_planar(&out, &[vec![0.0; n]]);
+            }
+            all += n;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(all.abs_diff(5 * 48000) < 12_000, "{all} frames in 5 s");
     }
 }

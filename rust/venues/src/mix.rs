@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
+use wbs_rackio::lead::Lead;
 use wbs_rackio::{peaks_f64, IdleWait, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
 
 /// The sample rate of the places, in Hz.
@@ -80,6 +81,12 @@ impl In {
             a = MAX_BLOCK;
         }
         a
+    }
+    /// Lets all but the newest `n` frames go. Why: what waited in an input while it was not the clock is old audio.
+    fn keep(&mut self, n: usize) {
+        if let Some((h, len)) = self.r.as_ref().and_then(|r| r.head().map(|h| (h, r.len().max(1)))) {
+            self.cursor = (h + len - n.min(len)) % len;
+        }
     }
     /// Reads `n` samples of each channel (or of the one picked, flow#n). A short read is filled with silence. An
     /// empty result: the reader is not open.
@@ -226,6 +233,21 @@ fn delayed(p: &mut Position, blk: &[f64], target: f64, glide: f64, len: usize) -
         .collect()
 }
 
+/// Gives the frames to mix now (0: wait): an input that gives frames in real time is the clock, else the wall clock
+/// (wbs_rackio lead.rs).
+///
+/// Why: the first open input was the clock. When it was fed by the place's own output, the mixer waited for itself for good
+/// (Ward-Beck-Audio-Tap#52).
+fn frames(ins: &mut [In], lead: &mut Lead, now: Instant) -> usize {
+    let avail: Vec<Option<usize>> = ins.iter_mut().map(|i| if i.r.is_some() { Some(i.avail()) } else { None }).collect();
+    let was = lead.at();
+    let n = lead.frames(&avail, MAX_BLOCK, now);
+    if let Some(i) = lead.at().filter(|_| lead.at() != was) {
+        ins[i].keep(n);
+    }
+    n
+}
+
 /// Runs place `v` for ever: it opens the receivers, reads each block, pans it, adds the delay and the room, writes the
 /// mix, then writes each zone.
 ///
@@ -240,8 +262,8 @@ pub(super) fn worker(v: Venue) {
     // And the sensing microphone of its M417 (AMB).
     let mut zin: Vec<(In, In, In)> = Vec::new();
     let mut tries = Instant::now() - Duration::from_secs(10);
-    let mut quiet = Instant::now();
-    // The place waits for the next commit of its first open position (Tap #30), not a 2 … 5 ms poll.
+    let mut clock = Lead::new(RATE, Instant::now());
+    // The place waits for the next commit of the position that is its clock (Tap #30), not a 2 … 5 ms poll.
     // `idle_of`: the position (index and source) that `idle` follows.
     let mut idle = IdleWait::new(Duration::from_millis(5));
     let mut idle_of: Option<(usize, String)> = None;
@@ -327,9 +349,8 @@ pub(super) fn worker(v: Venue) {
             }
             lock(place(v)).error = why.join("; ");
         }
-        // The clock is the first open position. When no position is open, the clock is the wall clock (silence). The
-        // room and the delay lines still ring out.
-        let lead = ins.iter().position(|i| i.r.is_some());
+        // The position that is the clock now (None: the wall clock; the room and the delay lines still ring out).
+        let lead = clock.at().filter(|l| ins.get(*l).is_some_and(|i| i.r.is_some()));
         let key = lead.map(|l| (l, ins[l].src.clone()));
         if key != idle_of {
             match lead.and_then(|l| ins[l].r.as_ref()) {
@@ -340,19 +361,7 @@ pub(super) fn worker(v: Venue) {
         }
         // The commit count before the head, so that a commit after this look ends the wait at once.
         let commit_seen = idle.seen();
-        let n = match lead {
-            Some(lead) => {
-                quiet = Instant::now();
-                ins[lead].avail()
-            }
-            None => {
-                let n = (RATE as f64 * quiet.elapsed().as_secs_f64()) as usize;
-                if n > 0 {
-                    quiet = Instant::now();
-                }
-                n.min(MAX_BLOCK)
-            }
-        };
+        let n = frames(&mut ins, &mut clock, Instant::now());
         // The field of a picked place changed between a room and a hall.
         if v.is_hall() != hall {
             hall = !hall;
@@ -531,9 +540,9 @@ pub(super) fn worker(v: Venue) {
         for (out, buf) in writes {
             wbs_mxl::write_planar(&out, &buf);
         }
-        // With a position open, the next pass waits for its next commit. In silence (the wall clock), one block each
+        // With a position as the clock, the next pass waits for its next commit. In silence (the wall clock), one block each
         // 20 ms (50 wakes a second, not 500): the room and the delays still ring out.
-        if lead.is_none() {
+        if clock.at().is_none() {
             std::thread::sleep(wbs_mxl::WAKE_TIMEOUT);
         }
     }
@@ -576,5 +585,40 @@ mod tests {
         x[0] = 1.0;
         let y = delayed(&mut p, &x, 480.0, 1.0, DELAY_MAX);
         assert!((y[480] - 1.0).abs() < 1e-9 && y[..480].iter().all(|v| *v == 0.0));
+    }
+
+    /// The first input is fed by the output of the mixer itself: the output runs on, in real time, with and
+    /// without another input (Ward-Beck-Audio-Tap#52).
+    #[test]
+    fn an_input_fed_by_its_own_output_does_not_stop_the_mixer() {
+        let dir = std::env::temp_dir().join(format!("wbs-venues-loop-{}", std::process::id()));
+        let flow = |id: &str| {
+            let f = Arc::new(MxlFlow::new(&dir.to_string_lossy(), "dom", id, id, 48000, 1, 480_000, 256, "rack"));
+            f.set_clock_locked(false);
+            f.birth();
+            f
+        };
+        let (out, src) = (flow("out"), flow("src"));
+        let mut ins: Vec<In> = [&out, &src].iter().map(|f| In { src: f.flow_id.clone(), r: Some(Reader::Own((*f).clone())), cursor: 0 }).collect();
+        let t0 = Instant::now();
+        let mut lead = Lead::new(48000, t0);
+        let mut all = 0;
+        // 5 s in steps of 5 ms; the other input comes after the first second.
+        for k in 1..=1000u64 {
+            if k > 200 {
+                wbs_mxl::write_planar(&src, &[vec![0.5; 240]]);
+            }
+            let n = frames(&mut ins, &mut lead, t0 + Duration::from_millis(5 * k));
+            for i in ins.iter_mut() {
+                let a = i.avail().min(n);
+                i.cursor = (i.cursor + a) % 480_000;
+            }
+            if n > 0 {
+                wbs_mxl::write_planar(&out, &[vec![0.0; n]]);
+            }
+            all += n;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(all.abs_diff(5 * 48000) < 12_000, "{all} frames in 5 s");
     }
 }
