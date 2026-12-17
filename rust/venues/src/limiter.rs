@@ -22,6 +22,7 @@
 //! - RMS THLD: −40 … 0 dBFS RMS: the power the loudspeakers get over WINDOW.
 //! - RMS WIN: 0.1 … 10 s, the power's memory, as a voice coil's heat. Its RELEASE is three windows.
 //! - The lamp RMS: it takes 1 dB or more.
+//!
 //! The short peaks pass it to the M466 limiter and the ceiling after it.
 //!
 //! Why a separate file: the limiter is one job. zones.rs (the zone holds one), mix.rs (the audio), lib.rs (the API)
