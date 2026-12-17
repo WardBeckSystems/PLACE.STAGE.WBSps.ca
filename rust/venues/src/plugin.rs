@@ -31,22 +31,39 @@ impl Plugin for VenuesPlugin {
     fn endpoints(&self) -> Vec<wbs_plugin::Endpoint> {
         VENUES.into_iter().map(|v| wbs_plugin::Endpoint { path: format!("/api/{}", v.key()), get: true, post: true }).collect()
     }
-    /// Gives each place as a device. It reads the flows of its positions, and its mix is the flow that it writes. Why: GET /api/plugins lists them.
+    /// Gives each place as a device, then each of its zones (an M495 each on the XTM). A place reads the flows of its
+    /// positions and writes its mix. A zone reads its source and its talkback and writes its own flow.
+    ///
+    /// Why: GET /api/plugins lists them, and their circuit boards meter these flows (XTM #165).
     fn devices(&self) -> Vec<wbs_plugin::Device> {
-        VENUES
-            .into_iter()
-            .map(|v| wbs_plugin::Device {
+        let mut out = Vec::new();
+        for v in VENUES {
+            let st = crate::status(v);
+            out.push(wbs_plugin::Device {
                 id: v.key().to_string(),
                 label: v.key().to_uppercase(),
                 kind: "place".into(),
                 on: true,
                 writes: vec![crate::out_id(v)],
                 // (the flow of each position that is on: the mix of a place is made of them)
-                reads: live_flows(&crate::status(v)),
+                reads: live_flows(&st),
                 endpoints: vec![format!("/api/{}", v.key())],
                 ..Default::default()
-            })
-            .collect()
+            });
+            for (k, z) in st["zones"].as_array().into_iter().flatten().enumerate() {
+                out.push(wbs_plugin::Device {
+                    id: format!("{}-zone-{}", v.key(), k + 1),
+                    label: format!("{} {}", v.key().to_uppercase(), z["name"].as_str().unwrap_or("")),
+                    kind: "zone".into(),
+                    on: !z["mute"].as_bool().unwrap_or(false),
+                    writes: vec![crate::zones::out_id(v, k)],
+                    reads: zone_flows(v, k, z),
+                    endpoints: vec![format!("/api/{}#zone{}", v.key(), k + 1)],
+                    ..Default::default()
+                });
+            }
+        }
+        out
     }
 
     /// Answers GET /api/<place> with the place. Why: the faces poll these paths.
@@ -73,6 +90,17 @@ fn live_flows(st: &serde_json::Value) -> Vec<String> {
         }
     }
     v
+}
+
+/// Gives the flows that zone `k` of place `v` reads, from its status `z`: its source (when it has one), its talkback.
+///
+/// Why: the signal path (zone_hop) and the circuit board of an M495 show the same two.
+fn zone_flows(v: Venue, k: usize, z: &serde_json::Value) -> Vec<String> {
+    let src = z["src"].as_str().unwrap_or("");
+    // The source: the place's mix by name, else a flow or `flow#n` (one channel of it).
+    let src = if src == crate::zones::MIX { crate::out_id(v) } else { src.split('#').next().unwrap_or("").to_string() };
+    let tb = crate::zones::tb_of(k, z["tb_src"].as_str().unwrap_or(""));
+    [src, tb.split('#').next().unwrap_or("").to_string()].into_iter().filter(|f| !f.is_empty()).collect()
 }
 
 /// Plugs the places into the host: the routes and the signal path. It starts the places after 3 s.
@@ -127,9 +155,7 @@ fn zone_hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     let z = st["zones"].as_array()?.get(k)?;
     let src = z["src"].as_str().unwrap_or("");
     let tb = crate::zones::tb_of(k, z["tb_src"].as_str().unwrap_or(""));
-    // The source: the place's mix by name, else a flow or `flow#n` (one channel of it).
-    let src_flow = if src == crate::zones::MIX { crate::out_id(v) } else { src.split('#').next().unwrap_or("").to_string() };
-    let h = wbs_plugin::path::Hop::new().flow(src_flow).flow(tb.clone());
+    let h = zone_flows(v, k, z).into_iter().fold(wbs_plugin::path::Hop::new(), |h, f| h.flow(f));
     let what = format!(
         "M495 {} {}: source {}, talkback {tb}, RETURN LEVEL {:+.1} dB{}{}{}",
         v.name(),
@@ -153,6 +179,22 @@ mod tests {
         let st = serde_json::json!({"positions": [
             {"flow": "a", "on": true}, {"flow": "", "on": true}, {"flow": "b", "on": false}, {"flow": "c", "on": true}, {"flow": "a", "on": true}]});
         assert_eq!(super::live_flows(&st), ["a", "c"]);
+    }
+
+    /// Each zone of a place is a device: its source and its talkback in, its own flow out, off while it is muted.
+    #[test]
+    fn a_zone_is_a_device() {
+        use wbs_plugin::Plugin;
+        let v = crate::Venue::Boxing;
+        {
+            let mut s = crate::lock(crate::place(v));
+            s.zones[1].src = "wbs-flow-x#2".into();
+            s.zones[1].mute = true;
+        }
+        let all = super::VenuesPlugin.devices();
+        let z = all.iter().find(|d| d.id == "boxing-zone-2").expect("the second zone");
+        assert_eq!((z.reads.join(","), z.writes.join(","), z.on), ("wbs-flow-x,wbs-paging-zone-2".into(), "wbs-boxing-zone-2".into(), false));
+        assert!(all.iter().find(|d| d.id == "boxing-zone-1").is_some_and(|d| d.on));
     }
 
     /// Checks that a zone's path has its source and its talkback (XTM #25: no zone is an island on the signal map).

@@ -168,7 +168,8 @@ pub fn status() -> Value {
 
 /// Gives the devices of the stage (GET /api/plugins): the sixteen positions, then the three M477 masters.
 ///
-/// Why: the Tap lists each module's receivers and transmitters. The call is fast: it only reads the stage under its lock.
+/// Why: the Tap lists each module's receivers and transmitters, and the circuit board of the stage meters its inputs
+/// and its mix from its master (XTM.WBSps.ca#165). The call is fast: it only reads the stage under its lock.
 pub fn devices() -> Vec<wbs_plugin::Device> {
     let s = lock(stage());
     let mut v: Vec<wbs_plugin::Device> = s
@@ -186,15 +187,22 @@ pub fn devices() -> Vec<wbs_plugin::Device> {
             ..Default::default()
         })
         .collect();
+    // (the flow of each position that is on, each flow one time: every master mixes them all)
+    let mut mixed: Vec<String> = Vec::new();
+    for p in s.positions.iter().filter(|p| p.on && !p.flow.is_empty()) {
+        if !mixed.contains(&p.flow) {
+            mixed.push(p.flow.clone());
+        }
+    }
     v.extend(s.masters.iter().enumerate().map(|(m, x)| wbs_plugin::Device {
         id: format!("master{}", m + 1),
         label: out_label(m),
         kind: "master".into(),
         on: x.out.is_some(),
         writes: vec![out_id(m)],
+        reads: mixed.clone(),
         endpoints: vec![format!("/api/stage#master{}", m + 1)],
         extra: json!({"format": x.format, "channels": channels_of(&x.format), "master_db": x.master_db}),
-        ..Default::default()
     }));
     v
 }
@@ -294,6 +302,17 @@ mod tests {
         assert_eq!(d.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), want);
         assert_eq!(d[POSITIONS].writes, ["wbs-stage-mix"]);
         assert_eq!(d[POSITIONS + 2].writes, ["wbs-stage-mix-3"]);
+    }
+
+    /// A master names the flows that it mixes: not a position that is off, and each flow once (XTM.WBSps.ca#165).
+    #[test]
+    fn a_master_reads_the_live_positions() {
+        let post = |v: Value| post(v.as_object().unwrap()).unwrap();
+        for (n, flow, on) in [(1, "wbs-flow-a", true), (2, "wbs-flow-b", false), (3, "wbs-flow-a", true), (4, "wbs-flow-c", true)] {
+            post(json!({"n": n, "flow": flow, "on": on}));
+        }
+        let d = devices();
+        assert!(d[POSITIONS..].iter().all(|m| m.reads == ["wbs-flow-a", "wbs-flow-c"]));
     }
 
     fn power(g: &[f64]) -> f64 {

@@ -114,7 +114,7 @@ const KEYS: [string, string, (z: Zone) => boolean, (z: Zone) => string][] = [
   }],
 ];
 
-/** Gives the M495 of zone `z`. `online`: the Tap answers. Why: render draws one for each zone. */
+/** Gives the M495 of zone `z`. `online`: the Tap answers. data-bs-flow: the circuit board finds the zone's device by its flow. Why: render draws one for each zone. */
 function m495(z: Zone, online: boolean): string {
   // Tall wink keys, each with its name on the panel to its left (user, 2026-12-10: "these need their input labels on
   // the left of the buttons", "the buttons need to be tall", "not wide").
@@ -149,7 +149,7 @@ function m495(z: Zone, online: boolean): string {
           <input type="range" class="wr-mix-pan" data-ls-rmst="${z.n}" min="${RMS_THLD[0]}" max="${RMS_THLD[1]}" step="0.5" value="${rmsT}" aria-label="${esc(`${z.name} RMS THLD`)}" title="${esc(`RMS THLD ${rmsT} dBFS RMS over ${z.rms_win_s ?? 1} s: the loudspeakers' long-term power (double-click: ${RMS_THLD0})`)}"${off}></span></span>
         <span class="ls-rms"><span class="mf-lbl">RLS</span><span class="mf-lbl">THLD</span></span>
       </div>`;
-  return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${z.n}" aria-label="${esc(`M495 ${z.name}`)}">
+  return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${z.n}" data-bs-flow="${esc(z.out_flow)}" aria-label="${esc(`M495 ${z.name}`)}">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M495</span></div>
     <div class="mf-page ls-page">
       <span class="ls-name" data-ls-name="${z.n}" role="button" tabindex="0" title="${esc(`ZONE ${z.n}: ${z.name}. Click to name it`)}">${dotName(z.name, 8, '', 'yellow')}</span>
