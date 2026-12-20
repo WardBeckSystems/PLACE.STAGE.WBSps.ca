@@ -19,7 +19,7 @@ pub enum Venue {
     /// distance of a position sets how late it is heard: the sound crosses the field at 343 m/s.
     Stadium,
     /// The live room through the glass of the control room. Across is left … right (the front speakers). Depth (y 0
-    /// at the mics … 1 at the back wall) sets how much of the room is heard with it. The room is in each speaker.
+    /// at the microphones … 1 at the back wall) sets how much of the room is heard with it. The room is in each speaker.
     Studio,
     /// A meeting room (user, 2026-12-06: "a meeting room and meeting space 3 presenters audience simulation"). The
     /// presenters sit at the table in front. The audience sits in rows behind. The listener is at the front of the
@@ -40,7 +40,7 @@ pub enum Venue {
     ConcertHall,
     /// An open field (user, 2026-12-08: "another placement called open field"). It has no walls and no room. The
     /// listener is in the middle. It pans as the ARENA. The distance of a position sets how late it is heard (the
-    /// sound crosses 50 m of grass at 343 m/s) and how quiet (the inverse distance from 5 m: the edge is 20 dB down).
+    /// sound crosses 50 m of grass at 343 m/s) and how quiet (the inverse distance from 5 m: the edge is 20 decibels down).
     OpenField,
     // The SPORTS (user, 2026-12-08: "I would like a bob slaigh run", "I would like tennis", "I would like ping pong",
     // "a gaggle of sports venues"). Each one pans as the ARENA around its listener. A position is late by its
@@ -60,11 +60,11 @@ pub enum Venue {
     /// A boxing ring in an arena. The listener is in the middle of the ring (the referee's ear): 14 m all around to
     /// the back rows. The arena is a long reverb.
     Boxing,
-    /// A 50 m pool in its natatorium, across the screen. The listener is over the middle of the pool (the mic on
+    /// A 50 m pool in its natatorium, across the screen. The listener is over the middle of the pool (the microphone on
     /// the wire): 30 × 16 m, tiled and live.
     Swimming,
     // The picked places (user, 2026-12-09: "a place and a sports placements … that is very very fast to choose
-    // from"). Each is one rack. The user picks its field from the XTM's drop-up (each Olympic field of play; phones,
+    // from"). Each is one rack. The user picks its field from the XTM's (Ward-Beck XTM console's) drop-up (each Olympic field of play; phones,
     // cars, cockpits, dispatch rooms, hydrophones …). The XTM sends the picked field (its size, room and home marks:
     // Picked, set_pick). Each pans as the ARENA around its listener and is late by its size, as the sports above.
     /// SPORTS: the picked field of play (Placements.WBSps.ca, one file each).
@@ -73,7 +73,7 @@ pub enum Venue {
     Places,
 }
 
-/// All places, in the order of their racks. Why: the API, the workers, the store and the tests go through this list.
+/// All places, in the order of their racks. Why: the API (Application Programming Interface), the workers, the store and the tests go through this list.
 pub const VENUES: [Venue; 15] = [
     Venue::Arena, Venue::Stadium, Venue::Studio, Venue::Gathering, Venue::Audience, Venue::ConcertHall, Venue::OpenField,
     Venue::Bobsleigh, Venue::Tennis, Venue::PingPong, Venue::Hockey, Venue::Boxing, Venue::Swimming, Venue::Sports, Venue::Places,
@@ -93,12 +93,12 @@ pub struct Sport {
     pub near: f64,
     pub room: Option<(f64, f64)>,
     pub hall: bool,
-    /// Heard late by the distance. False: the mics come in by wire or by radio from where they are (a map of them).
+    /// Heard late by the distance. False: the microphones come in by wire or by radio from where they are (a map of them).
     pub late: bool,
 }
 
 /// The longest delay of a picked place, in seconds (343 m). Why: a bigger field, a course or a map is not later than this.
-pub const PICK_LATE_MAX: f64 = 1.0;
+pub const LATEST_PICK_SECONDS: f64 = 1.0;
 
 /// The field picked in SPORTS or PLACES: its key and name, its size and sound, and its sixteen home marks.
 ///
@@ -120,24 +120,24 @@ impl Default for Picked {
 
 /// Gives the two picked fields (SPORTS, PLACES), under locks. Why: the API thread and the workers share them.
 fn picks() -> &'static [std::sync::Mutex<Picked>; 2] {
-    static P: std::sync::OnceLock<[std::sync::Mutex<Picked>; 2]> = std::sync::OnceLock::new();
-    P.get_or_init(|| [std::sync::Mutex::new(Picked::default()), std::sync::Mutex::new(Picked::default())])
+    static PICKS: std::sync::OnceLock<[std::sync::Mutex<Picked>; 2]> = std::sync::OnceLock::new();
+    PICKS.get_or_init(|| [std::sync::Mutex::new(Picked::default()), std::sync::Mutex::new(Picked::default())])
 }
 
 /// Gives the field picked in a picked place (None: the place is not SPORTS or PLACES).
 ///
 /// Why: the pan, the marks and the store ask the picked field for its size and sound.
-pub fn picked(v: Venue) -> Option<Picked> {
-    let i = match v { Venue::Sports => 0, Venue::Places => 1, _ => return None };
-    Some(picks()[i].lock().unwrap_or_else(|e| e.into_inner()).clone())
+pub fn picked(venue: Venue) -> Option<Picked> {
+    let slot = match venue { Venue::Sports => 0, Venue::Places => 1, _ => return None };
+    Some(picks()[slot].lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone())
 }
 
 /// Sets the field of a picked place (the XTM sends it). Its size and sound apply from now on.
 ///
 /// Why: lib.rs `pick` calls it on POST {pick}. Other places ignore it.
-pub fn set_pick(v: Venue, p: Picked) {
-    let i = match v { Venue::Sports => 0, Venue::Places => 1, _ => return };
-    *picks()[i].lock().unwrap_or_else(|e| e.into_inner()) = p;
+pub fn set_pick(venue: Venue, field: Picked) {
+    let slot = match venue { Venue::Sports => 0, Venue::Places => 1, _ => return };
+    *picks()[slot].lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = field;
 }
 
 impl Venue {
@@ -185,27 +185,27 @@ impl Venue {
     ///
     /// Why: the delay, the distance gain and the room of a sport come from it.
     pub fn sport(self) -> Option<Sport> {
-        let s = |w, d, near, room, hall| Some(Sport { half: (w, d), near, room, hall, late: true });
+        let sport_of = |across, into, near, room, hall| Some(Sport { half: (across, into), near, room, hall, late: true });
         match self {
-            Venue::Bobsleigh => s(80.0, 80.0, 8.0, None, false),
-            Venue::Tennis => s(15.0, 22.0, 0.0, None, false),
-            Venue::PingPong => s(8.0, 6.0, 0.0, Some((0.12, 0.45)), false),
-            Venue::Hockey => s(36.0, 20.0, 0.0, Some((0.2, 0.5)), true),
-            Venue::Boxing => s(14.0, 14.0, 0.0, Some((0.12, 0.5)), true),
-            Venue::Swimming => s(30.0, 16.0, 0.0, Some((0.3, 0.6)), true),
-            Venue::Sports | Venue::Places => picked(self).map(|p| p.sport),
+            Venue::Bobsleigh => sport_of(80.0, 80.0, 8.0, None, false),
+            Venue::Tennis => sport_of(15.0, 22.0, 0.0, None, false),
+            Venue::PingPong => sport_of(8.0, 6.0, 0.0, Some((0.12, 0.45)), false),
+            Venue::Hockey => sport_of(36.0, 20.0, 0.0, Some((0.2, 0.5)), true),
+            Venue::Boxing => sport_of(14.0, 14.0, 0.0, Some((0.12, 0.5)), true),
+            Venue::Swimming => sport_of(30.0, 16.0, 0.0, Some((0.3, 0.6)), true),
+            Venue::Sports | Venue::Places => picked(self).map(|field| field.sport),
             _ => None,
         }
     }
     /// Tells if the place has a room: the rooms and the indoor sports. Why: the worker sends to the room only then.
     pub fn has_room(self) -> bool {
-        self.is_room() || self.sport().is_some_and(|s| s.room.is_some())
+        self.is_room() || self.sport().is_some_and(|sport| sport.room.is_some())
     }
     /// Tells if the room is the long hall (room.rs Room::hall): the concert hall and the barns.
     ///
     /// Why: the worker picks the reverb by it.
     pub fn is_hall(self) -> bool {
-        self == Venue::ConcertHall || self.sport().is_some_and(|s| s.hall)
+        self == Venue::ConcertHall || self.sport().is_some_and(|sport| sport.hall)
     }
     /// Tells if the place is a room (studio, gathering, studio audience, concert hall): x across, y from the front
     /// to the back. The round places are centred.
@@ -218,7 +218,7 @@ impl Venue {
     ///
     /// Why: the worker puts these positions through a delay line.
     pub fn is_late(self) -> bool {
-        matches!(self, Venue::Stadium | Venue::OpenField) || self.sport().is_some_and(|s| s.late)
+        matches!(self, Venue::Stadium | Venue::OpenField) || self.sport().is_some_and(|sport| sport.late)
     }
     /// Gives the first format of the place: 2.0 for the small rooms, 5.1 for the big places.
     ///
@@ -229,19 +229,19 @@ impl Venue {
     /// Gives the range of the depth (y): −1 … 1 for the round places, 0 … 1 for the rooms.
     ///
     /// Why: the API clamps y to it, and the face draws the floor with it.
-    pub fn y_range(self) -> [f64; 2] {
+    pub fn depth_range(self) -> [f64; 2] {
         if self.is_room() { [0.0, 1.0] } else { [-1.0, 1.0] }
     }
     /// Clamps (x, y) to the floor: in the circle for the round places, in the rectangle for the rooms.
     ///
     /// Why: a position or a zone must stand on the floor of its place.
-    pub fn clamp(self, x: f64, y: f64) -> (f64, f64) {
-        let [y0, y1] = self.y_range();
-        let (x, y) = (x.clamp(-1.0, 1.0), y.clamp(y0, y1));
+    pub fn clamp(self, across: f64, depth: f64) -> (f64, f64) {
+        let [nearest, farthest] = self.depth_range();
+        let (across, depth) = (across.clamp(-1.0, 1.0), depth.clamp(nearest, farthest));
         if self.is_room() {
-            return (x, y);
+            return (across, depth);
         }
-        let r = x.hypot(y);
-        if r > 1.0 { (x / r, y / r) } else { (x, y) }
+        let radius = across.hypot(depth);
+        if radius > 1.0 { (across / radius, depth / radius) } else { (across, depth) }
     }
 }

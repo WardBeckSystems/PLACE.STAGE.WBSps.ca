@@ -1,11 +1,11 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! The settings of all places in venues.json, beside the Tap's log.
 //!
-//! Why a separate file: the file format is a different job from the API and the audio. lib.rs uses `save` after
+//! Why a separate file: the file format is a different job from the API (Application Programming Interface) and the audio. lib.rs uses `save` after
 //! each POST and `restore` in `start`.
 
 use super::{lock, pick, place, FORMATS, LEVEL_RANGE, POSITIONS};
-use crate::{home, limiter, picked, zones, zones::Zone, zones::ZONES_MAX, VENUES};
+use crate::{home, limiter, picked, zones, zones::Zone, zones::MOST_ZONES, VENUES};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
@@ -20,31 +20,31 @@ fn file() -> PathBuf {
 /// Why: the places must come back as the user left them after the Tap restarts.
 pub(super) fn save() {
     let mut all = Map::new();
-    for v in VENUES {
-        let s = lock(place(v));
-        let mut o = json!({
-            "master": {"format": s.master.format, "master_db": s.master.master_db},
-            "positions": s.positions.iter().map(|p| json!({"flow": p.flow, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on})).collect::<Vec<_>>(),
-            "zones": s.zones.iter().map(|z| json!({"name": z.name, "x": z.x, "y": z.y, "src": z.src, "tb_src": z.tb_src, "level_db": z.level_db,
-                "mute": z.mute, "dim": z.dim, "dim_db": z.dim_db, "mono": z.mono,
-                "lim": z.lim.on, "lim_thld_db": z.lim.thld_db, "lim_rls_s": z.lim.rls_s,
-                "rms": z.lim.rms_on, "rms_thld_db": z.lim.rms_thld_db, "rms_win_s": z.lim.rms_win_s,
-                "amb": z.amb.on, "amb_src": z.amb_src, "amb_settings": z.amb.dsp.settings()})).collect::<Vec<_>>(),
+    for venue in VENUES {
+        let state = lock(place(venue));
+        let mut saved = json!({
+            "master": {"format": state.master.format, "master_db": state.master.master_decibels},
+            "positions": state.positions.iter().map(|position| json!({"flow": position.flow, "x": position.across, "y": position.depth, "z": position.height, "level_db": position.level_decibels, "on": position.on})).collect::<Vec<_>>(),
+            "zones": state.zones.iter().map(|zone| json!({"name": zone.name, "x": zone.across, "y": zone.depth, "src": zone.source, "tb_src": zone.talkback_source, "level_db": zone.level_decibels,
+                "mute": zone.mute, "dim": zone.dim, "dim_db": zone.dim_decibels, "mono": zone.mono,
+                "lim": zone.limiter.on, "lim_thld_db": zone.limiter.threshold_decibels, "lim_rls_s": zone.limiter.release_seconds,
+                "rms": zone.limiter.rms_on, "rms_thld_db": zone.limiter.rms_threshold_decibels, "rms_win_s": zone.limiter.rms_window_seconds,
+                "amb": zone.ambient.on, "amb_src": zone.sensing_source, "amb_settings": zone.ambient.dsp.settings()})).collect::<Vec<_>>(),
         });
-        if let Some(p) = picked(v) {
-            o["pick"] = json!({"key": p.key, "name": p.name, "half": [p.sport.half.0, p.sport.half.1], "near": p.sport.near,
-                "room": p.sport.room.map(|(a, b)| json!([a, b])), "hall": p.sport.hall, "late": p.sport.late,
-                "home": p.home.iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>()});
-            o["marks"] = json!(s.marks.iter().map(|(k, m)| (k.clone(), json!(m.iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>()))).collect::<Map<_, _>>());
+        if let Some(field) = picked(venue) {
+            saved["pick"] = json!({"key": field.key, "name": field.name, "half": [field.sport.half.0, field.sport.half.1], "near": field.sport.near,
+                "room": field.sport.room.map(|(centre, edge)| json!([centre, edge])), "hall": field.sport.hall, "late": field.sport.late,
+                "home": field.home.iter().map(|(across, depth)| json!([across, depth])).collect::<Vec<_>>()});
+            saved["marks"] = json!(state.marks.iter().map(|(key, moved)| (key.clone(), json!(moved.iter().map(|(across, depth)| json!([across, depth])).collect::<Vec<_>>()))).collect::<Map<_, _>>());
         }
-        all.insert(v.key().into(), o);
+        all.insert(venue.key().into(), saved);
     }
-    let f = file();
-    if let Some(d) = f.parent() {
-        let _ = std::fs::create_dir_all(d);
+    let path = file();
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
     }
-    if let Err(e) = std::fs::write(&f, serde_json::to_string_pretty(&Value::Object(all)).unwrap_or_default()) {
-        wbs_log::warn("venues", &format!("could not save {}: {e}", f.display()));
+    if let Err(error) = std::fs::write(&path, serde_json::to_string_pretty(&Value::Object(all)).unwrap_or_default()) {
+        wbs_log::warn("venues", &format!("could not save {}: {error}", path.display()));
     }
 }
 
@@ -54,56 +54,56 @@ pub(super) fn save() {
 pub(super) fn restore() {
     let Ok(text) = std::fs::read_to_string(file()) else { return };
     let Ok(all) = serde_json::from_str::<Value>(&text) else { return };
-    let f = |v: &Value, k: &str, d: f64| v.get(k).and_then(Value::as_f64).unwrap_or(d);
-    for v in VENUES {
-        let Some(x) = all.get(v.key()) else { continue };
-        if let Some(q) = x.get("pick") {
-            let _ = pick(v, q);
+    let number_or = |value: &Value, key: &str, fallback: f64| value.get(key).and_then(Value::as_f64).unwrap_or(fallback);
+    for venue in VENUES {
+        let Some(saved) = all.get(venue.key()) else { continue };
+        if let Some(field) = saved.get("pick") {
+            let _ = pick(venue, field);
         }
-        let mut s = lock(place(v));
-        if let Some(m) = x.get("marks").and_then(Value::as_object) {
-            for (k, a) in m {
-                let pts = a.as_array().map(|a| a.iter().filter_map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect()).unwrap_or_default();
-                s.marks.insert(k.clone(), pts);
+        let mut state = lock(place(venue));
+        if let Some(marks_object) = saved.get("marks").and_then(Value::as_object) {
+            for (key, array) in marks_object {
+                let points = array.as_array().map(|list| list.iter().filter_map(|point| Some((point.get(0)?.as_f64()?, point.get(1)?.as_f64()?))).collect()).unwrap_or_default();
+                state.marks.insert(key.clone(), points);
             }
         }
-        if let Some(m) = x.get("master") {
-            if let Some(fmt) = m.get("format").and_then(Value::as_str).filter(|f| FORMATS.contains(f)) {
-                s.master.format = fmt.to_string();
+        if let Some(master) = saved.get("master") {
+            if let Some(format) = master.get("format").and_then(Value::as_str).filter(|candidate| FORMATS.contains(candidate)) {
+                state.master.format = format.to_string();
             }
-            s.master.master_db = f(m, "master_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
+            state.master.master_decibels = number_or(master, "master_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
         }
-        if let Some(zs) = x.get("zones").and_then(Value::as_array) {
-            s.zones = zs.iter().take(ZONES_MAX).map(|q| {
-                let mut z = Zone::new(&zones::name8(q.get("name").and_then(Value::as_str).unwrap_or("ZONE")), v.clamp(f(q, "x", 0.0), f(q, "y", 0.0)));
-                z.src = q.get("src").and_then(Value::as_str).unwrap_or(zones::SRC0).to_string();
-                z.tb_src = q.get("tb_src").and_then(Value::as_str).unwrap_or_default().to_string();
-                z.level_db = f(q, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
-                let b = |k: &str| q.get(k).and_then(Value::as_bool).unwrap_or(false);
-                (z.mute, z.dim, z.mono) = (b("mute"), b("dim"), b("mono"));
-                z.dim_db = f(q, "dim_db", zones::DIM_DB).clamp(zones::DIM_RANGE[0], zones::DIM_RANGE[1]);
+        if let Some(saved_zones) = saved.get("zones").and_then(Value::as_array) {
+            state.zones = saved_zones.iter().take(MOST_ZONES).map(|saved_zone| {
+                let mut zone = Zone::new(&zones::name8(saved_zone.get("name").and_then(Value::as_str).unwrap_or("ZONE")), venue.clamp(number_or(saved_zone, "x", 0.0), number_or(saved_zone, "y", 0.0)));
+                zone.source = saved_zone.get("src").and_then(Value::as_str).unwrap_or(zones::SOURCE_DEFAULT).to_string();
+                zone.talkback_source = saved_zone.get("tb_src").and_then(Value::as_str).unwrap_or_default().to_string();
+                zone.level_decibels = number_or(saved_zone, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
+                let switch_of = |key: &str| saved_zone.get(key).and_then(Value::as_bool).unwrap_or(false);
+                (zone.mute, zone.dim, zone.mono) = (switch_of("mute"), switch_of("dim"), switch_of("mono"));
+                zone.dim_decibels = number_or(saved_zone, "dim_db", zones::DIM_DEFAULT_DECIBELS).clamp(zones::DIM_RANGE[0], zones::DIM_RANGE[1]);
                 // A zone saved before the limiter gets it in, at its defaults (limiter.rs).
-                z.lim.set(Some(q.get("lim").and_then(Value::as_bool).unwrap_or(true)), Some(f(q, "lim_thld_db", limiter::THLD0)), Some(f(q, "lim_rls_s", limiter::RLS0)));
-                // The M466R RMS stage: out in a zone saved before it.
-                z.lim.set_rms(Some(b("rms")), Some(f(q, "rms_thld_db", limiter::RMS_THLD0)), Some(f(q, "rms_win_s", limiter::RMS_WIN0)));
-                // AMB (the M417): out, with no sensing microphone, in a zone saved before it.
-                z.amb_src = q.get("amb_src").and_then(Value::as_str).unwrap_or_default().to_string();
-                z.amb.on = b("amb");
-                if let Some(Value::Object(a)) = q.get("amb_settings") {
-                    let _ = z.amb.dsp.set(a);
+                zone.limiter.set(Some(saved_zone.get("lim").and_then(Value::as_bool).unwrap_or(true)), Some(number_or(saved_zone, "lim_thld_db", limiter::THRESHOLD_DEFAULT)), Some(number_or(saved_zone, "lim_rls_s", limiter::RELEASE_DEFAULT)));
+                // The M466R RMS (Root Mean Square) stage: out in a zone saved before it.
+                zone.limiter.set_rms(Some(switch_of("rms")), Some(number_or(saved_zone, "rms_thld_db", limiter::RMS_THRESHOLD_DEFAULT)), Some(number_or(saved_zone, "rms_win_s", limiter::RMS_WINDOW_DEFAULT)));
+                // The AMBIENT key (the M417): out, with no sensing microphone, in a zone saved before it.
+                zone.sensing_source = saved_zone.get("amb_src").and_then(Value::as_str).unwrap_or_default().to_string();
+                zone.ambient.on = switch_of("amb");
+                if let Some(Value::Object(settings)) = saved_zone.get("amb_settings") {
+                    let _ = zone.ambient.dsp.set(settings);
                 }
-                z
+                zone
             }).collect();
         }
-        if let Some(ps) = x.get("positions").and_then(Value::as_array) {
-            for (k, q) in ps.iter().take(POSITIONS).enumerate() {
-                let (hx, hy) = home(v, k);
-                let p = &mut s.positions[k];
-                p.flow = q.get("flow").and_then(Value::as_str).unwrap_or_default().to_string();
-                (p.x, p.y) = v.clamp(f(q, "x", hx), f(q, "y", hy));
-                p.z = f(q, "z", 0.0).clamp(-1.0, 1.0);
-                p.level_db = f(q, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
-                p.on = q.get("on").and_then(Value::as_bool).unwrap_or(true);
+        if let Some(saved_positions) = saved.get("positions").and_then(Value::as_array) {
+            for (position_index, saved_position) in saved_positions.iter().take(POSITIONS).enumerate() {
+                let (home_across, home_depth) = home(venue, position_index);
+                let position = &mut state.positions[position_index];
+                position.flow = saved_position.get("flow").and_then(Value::as_str).unwrap_or_default().to_string();
+                (position.across, position.depth) = venue.clamp(number_or(saved_position, "x", home_across), number_or(saved_position, "y", home_depth));
+                position.height = number_or(saved_position, "z", 0.0).clamp(-1.0, 1.0);
+                position.level_decibels = number_or(saved_position, "level_db", 0.0).clamp(LEVEL_RANGE[0], LEVEL_RANGE[1]);
+                position.on = saved_position.get("on").and_then(Value::as_bool).unwrap_or(true);
             }
         }
     }
