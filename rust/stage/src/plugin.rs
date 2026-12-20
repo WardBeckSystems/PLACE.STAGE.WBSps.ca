@@ -136,4 +136,26 @@ mod tests {
             p.body(&probe).unwrap_or_else(|e| panic!("{e}"));
         }
     }
+
+    /// A position given a flow joins every master's path; given none it leaves it. Why: the SDP contract
+    /// (host/tests/sdp_paths.rs): the path follows what is added to the mix and what is taken from it.
+    #[test]
+    fn the_path_follows_what_is_added_and_taken() {
+        let _one = crate::tests::POSITIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        use wbs_plugin::path::Input;
+        let post = |v: serde_json::Value| crate::post(v.as_object().unwrap()).unwrap();
+        let mix = crate::out_id(0);
+        let f = Input::Flow("wbs-path-test-stage".into());
+        assert!(super::hop("wbs-not-a-stage-mix").is_none());
+        post(serde_json::json!({"n": 12, "flow": "", "on": true}));
+        assert!(!super::hop(&mix).unwrap().inputs.contains(&f));
+        post(serde_json::json!({"n": 12, "flow": "wbs-path-test-stage", "on": true, "level_db": -6}));
+        let h = super::hop(&mix).unwrap();
+        assert!(h.inputs.contains(&f), "a position added: its flow feeds the mix");
+        assert!(h.steps[0].contains("POSITION 12"), "{:?}", h.steps);
+        post(serde_json::json!({"n": 12, "flow": ""}));
+        let h = super::hop(&mix).unwrap();
+        assert!(!h.inputs.contains(&f), "the position taken: its flow is gone");
+        assert!(!h.steps[0].contains("POSITION 12"), "{:?}", h.steps);
+    }
 }

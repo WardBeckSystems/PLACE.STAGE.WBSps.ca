@@ -294,6 +294,9 @@ pub fn start() {
 mod tests {
     use super::*;
 
+    /// Held by the tests that set positions and read them all back. Why: the tests share the one stage.
+    pub(crate) static POSITIONS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn devices_sixteen_positions_three_masters() {
         let d = devices();
@@ -307,6 +310,7 @@ mod tests {
     /// A master names the flows that it mixes: not a position that is off, and each flow once (XTM.WBSps.ca#165).
     #[test]
     fn a_master_reads_the_live_positions() {
+        let _one = POSITIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let post = |v: Value| post(v.as_object().unwrap()).unwrap();
         for (n, flow, on) in [(1, "wbs-flow-a", true), (2, "wbs-flow-b", false), (3, "wbs-flow-a", true), (4, "wbs-flow-c", true)] {
             post(json!({"n": n, "flow": flow, "on": on}));
