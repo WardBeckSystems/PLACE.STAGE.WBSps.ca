@@ -27,7 +27,7 @@
 
 import { demoOn, demoDb, demoOutDb, vuOf, drawColumn, litMask } from '../../../../src/modules/venue/meter-column';
 import { glowBox, textPic, written, type TextBox } from '../../../../src/modules/venue/glow-pics';
-import { stage, posName, tall, dbOf, fmtDb, type Pos, type Format } from './stage';
+import { stage, positionName, tall, decibelsOf, formatDecibels, type Position, type Format } from './stage';
 
 // The set, in metres: half its width, its depth, the riser (upstage of RISER_START, RISER_HEIGHT high), the tallest
 // column, the radius of a column, the camera height, the camera distance and the backdrop height.
@@ -50,11 +50,11 @@ interface StageColours { screen: string; floor: string; board: string; edge: str
 interface Hit { positionNumber: number; baseHorizontal: number; baseVertical: number; topHorizontal: number; topVertical: number; radiusHorizontal: number; radiusVertical: number; pixelsPerMetre: number }
 
 /** Gives the height of the floor under a position: on the riser or not. */
-const floorHeight = (position: Pos) => (position.y >= RISER_START ? RISER_HEIGHT : 0);
+const floorHeight = (position: Position) => (position.y >= RISER_START ? RISER_HEIGHT : 0);
 /** PICK: how far a column goes up (+1) or down (−1) from its mark, in metres. */
 const PICK_RANGE = 1.2;
 /** Gives the point in the set of a position's mark. */
-const markPoint = (position: Pos): SetPoint => [position.x * HALF_WIDTH, floorHeight(position), position.y * DEPTH];
+const markPoint = (position: Position): SetPoint => [position.x * HALF_WIDTH, floorHeight(position), position.y * DEPTH];
 /** Gives the loudest channel of a list of levels in decibels relative to full scale (−120 when empty). */
 const loudest = (levels: number[]) => (levels.length ? Math.max(...levels) : -120);
 
@@ -218,7 +218,7 @@ export class StageSet {
     const palette = this.colours.palette;
     context.setTransform(1, 0, 0, 1, 0, 0);
     this.fit(width, height);
-    const state = stage.s;
+    const state = stage.state;
     // The backdrop, the floor and the riser: drawn again only when the size, the device pixel ratio or the theme changes.
     const key = `${width}|${height}|${pixelRatio}|${themeSignature}`;
     if (this.floor?.key !== key) {
@@ -267,7 +267,7 @@ export class StageSet {
       const { vu: volumeUnits, pk: heldPeak } = column
         ? vuOf(`stage.${position.n}`, (demo || stage.online) && position.on ? signal : -120)
         : { vu: -60, pk: -60 };
-      const label = hasSource ? posName(position) : String(position.n);
+      const label = hasSource ? positionName(position) : String(position.n);
       said.push(position.n, markHorizontal, markVertical, baseHorizontal, baseVertical, topHorizontal, topVertical, radiusHorizontal, radiusVertical, picked, body, column, column ? litMask(volumeUnits, heldPeak) : 0, label);
       operations.push(() => {
         // The mark on the floor: its shadow and its ring.
@@ -292,8 +292,8 @@ export class StageSet {
     }
     if (this.drag?.mode === 'lift' || this.drag?.mode === 'pull') {
       const dragged = this.drag.positionNumber;
-      const hit = this.hits.find((candidate) => candidate.positionNumber === dragged), position = stage.pos(dragged), pick = position.z ?? 0;
-      const text = this.drag.mode === 'lift' ? fmtDb(position.level_db) : `PICK ${pick > 0 ? '+' : ''}${Math.round(pick * 100)}`;
+      const hit = this.hits.find((candidate) => candidate.positionNumber === dragged), position = stage.position(dragged), pick = position.z ?? 0;
+      const text = this.drag.mode === 'lift' ? formatDecibels(position.level_db) : `PICK ${pick > 0 ? '+' : ''}${Math.round(pick * 100)}`;
       if (hit) {
         said.push(text, hit.baseHorizontal, hit.baseVertical, hit.radiusHorizontal);
         operations.push(() => textPic(context, text, hit.baseHorizontal, hit.baseVertical + hit.radiusVertical + 3 * pixelRatio, font(hit.radiusHorizontal * 0.8), palette.pick, 'top'));
@@ -325,7 +325,7 @@ export class StageSet {
     const near = [...this.hits].reverse(), pad = (this.touch ? 14 : 4) * this.pixelRatio;
     for (const hit of near) {
       const onTop = Math.hypot((canvasHorizontal - hit.topHorizontal) / (hit.radiusHorizontal + pad), (canvasVertical - hit.topVertical) / (hit.radiusVertical + pad)) <= 1.25;
-      if (onTop && stage.pos(hit.positionNumber).flow) return { positionNumber: hit.positionNumber, mode: 'lift' };
+      if (onTop && stage.position(hit.positionNumber).flow) return { positionNumber: hit.positionNumber, mode: 'lift' };
     }
     for (const hit of near) {
       const inBody = Math.abs(canvasHorizontal - hit.baseHorizontal) <= hit.radiusHorizontal + pad && canvasVertical >= hit.topVertical && canvasVertical <= hit.baseVertical + hit.radiusVertical;
@@ -343,7 +343,7 @@ export class StageSet {
     event.preventDefault();
     this.canvas.setPointerCapture(event.pointerId);
     const pull = event.shiftKey && hit.mode === 'move';
-    const startValue = pull ? stage.pos(hit.positionNumber).z ?? 0 : tall(stage.pos(hit.positionNumber).level_db);
+    const startValue = pull ? stage.position(hit.positionNumber).z ?? 0 : tall(stage.position(hit.positionNumber).level_db);
     this.drag = { positionNumber: hit.positionNumber, mode: pull ? 'pull' : hit.mode, startHorizontal: canvasHorizontal, startVertical: canvasVertical, startValue, moved: false, sent: 0 };
     stage.held = hit.positionNumber;
     this.pick(hit.positionNumber);
@@ -357,13 +357,13 @@ export class StageSet {
       this.canvas.style.cursor = !hit ? 'default' : hit.mode === 'lift' || event.shiftKey ? 'ns-resize' : 'grab';
       return;
     }
-    const drag = this.drag, position = stage.pos(drag.positionNumber);
+    const drag = this.drag, position = stage.position(drag.positionNumber);
     if (!drag.moved && Math.hypot(canvasHorizontal - drag.startHorizontal, canvasVertical - drag.startVertical) < 3 * this.pixelRatio) return;
     drag.moved = true;
     if (!stage.online) return;
     if (drag.mode === 'lift') {
       const hit = this.hits.find((candidate) => candidate.positionNumber === drag.positionNumber)!;
-      position.level_db = dbOf(drag.startValue + (drag.startVertical - canvasVertical) / (hit.pixelsPerMetre * TALLEST_COLUMN));
+      position.level_db = decibelsOf(drag.startValue + (drag.startVertical - canvasVertical) / (hit.pixelsPerMetre * TALLEST_COLUMN));
     } else if (drag.mode === 'pull') {
       const hit = this.hits.find((candidate) => candidate.positionNumber === drag.positionNumber)!;
       position.z = Math.round(Math.max(-1, Math.min(1, drag.startValue + (drag.startVertical - canvasVertical) / (hit.pixelsPerMetre * PICK_RANGE))) * 100) / 100;
@@ -377,8 +377,8 @@ export class StageSet {
 
   /** Sends the value that the drag mode changes. */
   private send(positionNumber: number, mode: 'move' | 'lift' | 'pull'): void {
-    const position = stage.pos(positionNumber);
-    stage.setPos(positionNumber, mode === 'lift' ? { level_db: position.level_db } : mode === 'pull' ? { z: position.z ?? 0 } : { x: +position.x.toFixed(3), y: +position.y.toFixed(3) });
+    const position = stage.position(positionNumber);
+    stage.setPosition(positionNumber, mode === 'lift' ? { level_db: position.level_db } : mode === 'pull' ? { z: position.z ?? 0 } : { x: +position.x.toFixed(3), y: +position.y.toFixed(3) });
   }
 
   /** Ends a drag and sends the last value. Why: the last value must reach the Tap. */
@@ -394,16 +394,16 @@ export class StageSet {
   /** Changes the level by 1 decibel for each wheel step (Shift: PICK by 0.1). */
   private wheel(event: WheelEvent): void {
     const [canvasHorizontal, canvasVertical] = this.at(event), hit = this.hitAt(canvasHorizontal, canvasVertical);
-    if (!hit || !stage.online || !stage.pos(hit.positionNumber).flow) return;
+    if (!hit || !stage.online || !stage.position(hit.positionNumber).flow) return;
     event.preventDefault();
-    const position = stage.pos(hit.positionNumber);
+    const position = stage.position(hit.positionNumber);
     if (event.shiftKey) {
       const step = (event.deltaY || event.deltaX) < 0 ? 0.1 : -0.1;
-      stage.setPos(hit.positionNumber, { z: Math.round(Math.max(-1, Math.min(1, (position.z ?? 0) + step)) * 10) / 10 });
+      stage.setPosition(hit.positionNumber, { z: Math.round(Math.max(-1, Math.min(1, (position.z ?? 0) + step)) * 10) / 10 });
       this.pick(hit.positionNumber);
       return;
     }
-    stage.setPos(hit.positionNumber, { level_db: Math.max(-60, Math.min(10, position.level_db + (event.deltaY < 0 ? 1 : -1))) });
+    stage.setPosition(hit.positionNumber, { level_db: Math.max(-60, Math.min(10, position.level_db + (event.deltaY < 0 ? 1 : -1))) });
     this.pick(hit.positionNumber);
   }
 
