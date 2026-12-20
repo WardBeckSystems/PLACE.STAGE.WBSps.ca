@@ -103,12 +103,19 @@ fn zone_flows(v: Venue, k: usize, z: &serde_json::Value) -> Vec<String> {
     [src, tb.split('#').next().unwrap_or("").to_string()].into_iter().filter(|f| !f.is_empty()).collect()
 }
 
+/// The application, as it declares itself (wbs_plugin::shape). Why: the mix of each place is its flow.
+static APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "VENUES", model: "M456", domain: wbs_plugin::shape::Domain::Placement, flows: &["wbs-arena-mix", "wbs-stadium-mix", "wbs-studio-mix", "wbs-gathering-mix", "wbs-audience-mix", "wbs-concerthall-mix", "wbs-openfield-mix", "wbs-bobsleigh-mix", "wbs-tennis-mix", "wbs-pingpong-mix", "wbs-hockey-mix", "wbs-boxing-mix", "wbs-swimming-mix", "wbs-sports-mix", "wbs-places-mix"] };
+/// The application, as it declares itself (wbs_plugin::shape). Why: the M495 zone outputs of each place are its flows.
+static ZONES: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "ZONES", model: "M495", domain: wbs_plugin::shape::Domain::Placement, flows: &["wbs-arena-zone-", "wbs-stadium-zone-", "wbs-studio-zone-", "wbs-gathering-zone-", "wbs-audience-zone-", "wbs-concerthall-zone-", "wbs-openfield-zone-", "wbs-bobsleigh-zone-", "wbs-tennis-zone-", "wbs-pingpong-zone-", "wbs-hockey-zone-", "wbs-boxing-zone-", "wbs-swimming-zone-", "wbs-sports-zone-", "wbs-places-zone-"] };
+
 /// Plugs the places into the host: the routes and the signal path. It starts the places after 3 s.
 ///
 /// Why: the Tap host calls it when it starts. The places receive and transmit only when the MXL engine is up.
 pub fn plug() {
     wbs_plugin::register(&VenuesPlugin);
     wbs_plugin::path::provide(hop);
+    wbs_plugin::shape::declare(&APP);
+    wbs_plugin::shape::declare(&ZONES);
     wbs_plugin::spawn_named("venues-start", || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         crate::start();
@@ -207,5 +214,15 @@ mod tests {
         assert!(super::hop("wbs-gathering-zone-99").is_none());
         // The mix with no live position waits for one: idle.
         assert!(super::hop("wbs-gathering-mix").is_some_and(|h| h.idle || !h.inputs.is_empty()));
+    }
+
+    #[test]
+    fn the_app_declares_itself() {
+        wbs_plugin::shape::declare(&super::APP);
+        wbs_plugin::shape::declare(&super::ZONES);
+        let a = wbs_plugin::shape::app_of("wbs-arena-mix").unwrap();
+        assert_eq!((a.name, a.domain.name()), ("VENUES", "PLACEMENT"), "wbs-arena-mix");
+        let a = wbs_plugin::shape::app_of("wbs-gathering-zone-2").unwrap();
+        assert_eq!((a.name, a.domain.name()), ("ZONES", "PLACEMENT"), "wbs-gathering-zone-2");
     }
 }

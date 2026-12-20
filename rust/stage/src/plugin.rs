@@ -40,12 +40,16 @@ impl Plugin for StagePlugin {
     }
 }
 
+/// The application, as it declares itself (wbs_plugin::shape). Why: the returns of the stage make these flows.
+static APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "STAGE", model: "M456", domain: wbs_plugin::shape::Domain::Placement, flows: &["wbs-stage-mix"] };
+
 /// Plugs the stage into the host: the routes, the signal path and the parameters. It starts the stage after 3 s.
 ///
 /// Why: the Tap host calls it when it starts. The stage must wait until the MXL engine is up.
 pub fn plug() {
     wbs_plugin::register(&StagePlugin);
     wbs_plugin::path::provide(hop);
+    wbs_plugin::shape::declare(&APP);
     wbs_plugin::params::declare(params());
     // The stage receives and transmits only when the MXL engine is up.
     wbs_plugin::spawn_named("stage-start", || {
@@ -157,5 +161,12 @@ mod tests {
         let h = super::hop(&mix).unwrap();
         assert!(!h.inputs.contains(&f), "the position taken: its flow is gone");
         assert!(!h.steps[0].contains("POSITION 12"), "{:?}", h.steps);
+    }
+
+    #[test]
+    fn the_app_declares_itself() {
+        wbs_plugin::shape::declare(&super::APP);
+        let a = wbs_plugin::shape::app_of("wbs-stage-mix-3").unwrap();
+        assert_eq!((a.name, a.domain.name()), ("STAGE", "PLACEMENT"), "wbs-stage-mix-3");
     }
 }
