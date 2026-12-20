@@ -1,5 +1,5 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The STAGE (the XTM's PLACEMENT → STAGE): a 3D set with sixteen positions. It does the job of the M456 Dual
+//! The STAGE (the XTM (Ward-Beck XTM console) PLACEMENT → STAGE): a 3D set with sixteen positions. It does the job of the M456 Dual
 //! Mixdown as a picture.
 //!
 //! Why: the user asked for it (user, 2026-12-06: "a STAGE that is a 3D SET that has a BUNCH OF POSITIONS ON IT … the
@@ -7,15 +7,15 @@
 //!
 //! - Where a position stands is its pan. ACROSS the stage is left … right. DEPTH is front … back of the mix:
 //!   upstage (away from the viewer) is the front speakers, downstage (at the viewer) is the surrounds.
-//! - How tall a position stands is its level: −60 dB (off, flat on the floor) … +10 dB.
-//! - Each position is an MXL receiver (any flow, 1 … 64 channels). The position sums the flow to mono.
+//! - How tall a position stands is its level: −60 decibels (off, flat on the floor) … +10 decibels.
+//! - Each position is an MXL (Media eXchange Layer) receiver (any flow, 1 … 64 channels). The position sums the flow to mono.
 //! - Three M477 masters (user, 2026-12-06: "needs 2 more M477") each make the same stage into their own mix and
-//!   transmitter: wbs-stage-mix, -2, -3. The width is the FORMAT: 2.0 (L R), 4.0 (L R Ls Rs) or 5.1 (L R C LFE Ls Rs).
+//!   transmitter: wbs-stage-mix, -2, -3. The width is the FORMAT: 2.0 (L R), 4.0 (L R Ls Rs) or 5.1 (L R C LFE (Low-Frequency Effects) Ls Rs).
 //!   The level is the MASTER LEVEL.
 //! - The pan keeps the power: the squares of a position's gains always add to one.
-//! - Gains move on a 10 ms ramp, so that a dragged position makes no click.
+//! - Gains move on a 10 millisecond ramp, so that a dragged position makes no click.
 //!
-//! This file holds the state, the API and the start. Other files:
+//! This file holds the state, the API (Application Programming Interface) and the start. Other files:
 //! - pan.rs: the level, the width of a format, the pan and the home marks.
 //! - mix.rs: the worker thread (the audio).
 //! - render.rs: the mix of one block (`pan_into`, `master_into`), which tests/golden.rs checks against tests/golden/
@@ -48,7 +48,7 @@ use wbs_rackio::lock;
 
 /// The number of positions on the set. Why: the API, the parameters, the face and the devices list count to it.
 pub const POSITIONS: usize = 16;
-/// The range of a level, in dB: −60 (off) … +10. Why: the position heights and the MASTER LEVEL use the same range.
+/// The range of a level, in decibels: −60 (off) … +10. Why: the position heights and the MASTER LEVEL use the same range.
 pub const LEVEL_RANGE: [f64; 2] = [-60.0, 10.0];
 /// The formats of an M477 master. Why: the API refuses any other format, and the face shows these keys.
 pub const FORMATS: [&str; 3] = ["2.0", "4.0", "5.1"];
@@ -59,15 +59,15 @@ pub const MASTERS: usize = 3;
 /// Why: a new stage gives the three usual widths at once, with no setup.
 const DEFAULT_FORMATS: [&str; MASTERS] = ["2.0", "5.1", "4.0"];
 
-/// Gives master `m`'s transmitter id (0-based): wbs-stage-mix, wbs-stage-mix-2, -3.
+/// Gives master `master_index`'s transmitter id (0-based): wbs-stage-mix, wbs-stage-mix-2, -3.
 ///
 /// Why: the router, the signal path and the devices list find each mix by this id.
-pub fn out_id(m: usize) -> String {
-    if m == 0 { "wbs-stage-mix".into() } else { format!("wbs-stage-mix-{}", m + 1) }
+pub fn out_id(master_index: usize) -> String {
+    if master_index == 0 { "wbs-stage-mix".into() } else { format!("wbs-stage-mix-{}", master_index + 1) }
 }
-/// Gives master `m`'s flow label: "M477 STAGE MASTER <m+1>". Why: the router and the meters show this label.
-pub fn out_label(m: usize) -> String {
-    format!("M477 STAGE MASTER {}", m + 1)
+/// Gives master `master_index`'s flow label: "M477 STAGE MASTER <master_index + 1>". Why: the router and the meters show this label.
+pub fn out_label(master_index: usize) -> String {
+    format!("M477 STAGE MASTER {}", master_index + 1)
 }
 
 /// One position on the set: its source, its place, its level and its live gains.
@@ -77,31 +77,33 @@ pub fn out_label(m: usize) -> String {
 struct Position {
     flow: String,
     label: String,
-    x: f64,
-    y: f64,
+    /// ACROSS the floor: −1 (left) … +1 (right).
+    across: f64,
+    /// DEPTH: 0 (downstage) … 1 (upstage).
+    depth: f64,
     /// PULL, the height where it stands: −1 pulled down … +1 pulled up (user, 2026-12-09: "moving in the 3d space
     /// should change the PPP of the m470", "pull up and pull down"). The stage keeps it for an immersive mix. It
     /// changes no gain here.
-    z: f64,
-    level_db: f64,
+    pull: f64,
+    level_decibels: f64,
     on: bool,
     peak: Vec<f32>,
     /// The gains now (on the ramp): one list for each master, one gain for each mix channel.
-    g: [Vec<f64>; MASTERS],
+    gains: [Vec<f64>; MASTERS],
 }
 
 impl Position {
-    /// Makes position `n` (0-based) on its home mark, at 0 dB, on. Why: the stage starts with sixteen of them.
-    fn new(n: usize) -> Position {
-        let (x, y) = home(n);
-        Position { flow: String::new(), label: String::new(), x, y, z: 0.0, level_db: 0.0, on: true, peak: Vec::new(), g: Default::default() }
+    /// Makes position `position_index` (0-based) on its home mark, at 0 decibels, on. Why: the stage starts with sixteen of them.
+    fn new(position_index: usize) -> Position {
+        let (across, depth) = home(position_index);
+        Position { flow: String::new(), label: String::new(), across, depth, pull: 0.0, level_decibels: 0.0, on: true, peak: Vec::new(), gains: Default::default() }
     }
     /// Gives the target gains on each channel of `format`: the pan times the level (0 when OFF).
     ///
     /// Why: the worker ramps the live gains to these targets.
     fn target(&self, format: &str) -> Vec<f64> {
-        let k = if self.on { level_gain(self.level_db) } else { 0.0 };
-        pan(format, self.x, self.y).into_iter().map(|g| g * k).collect()
+        let level = if self.on { level_gain(self.level_decibels) } else { 0.0 };
+        pan(format, self.across, self.depth).into_iter().map(|gain| gain * level).collect()
     }
 }
 
@@ -110,8 +112,8 @@ impl Position {
 /// Why: each master makes its own mix of the same positions.
 struct Master {
     format: String,
-    master_db: f64,
-    g: f64,
+    master_decibels: f64,
+    gain: f64,
     peak: Vec<f32>,
     out: Option<Arc<MxlFlow>>,
 }
@@ -125,11 +127,11 @@ struct Stage {
 
 /// Gives the one stage (made at the first call). Why: the API, the worker and the store share it under a lock.
 fn stage() -> &'static Mutex<Stage> {
-    static S: OnceLock<Mutex<Stage>> = OnceLock::new();
-    S.get_or_init(|| {
+    static STAGE: OnceLock<Mutex<Stage>> = OnceLock::new();
+    STAGE.get_or_init(|| {
         Mutex::new(Stage {
             positions: (0..POSITIONS).map(Position::new).collect(),
-            masters: std::array::from_fn(|m| Master { format: DEFAULT_FORMATS[m].into(), master_db: 0.0, g: 0.0, peak: Vec::new(), out: None }),
+            masters: std::array::from_fn(|master_index| Master { format: DEFAULT_FORMATS[master_index].into(), master_decibels: 0.0, gain: 0.0, peak: Vec::new(), out: None }),
             error: String::new(),
         })
     })
@@ -138,32 +140,33 @@ fn stage() -> &'static Mutex<Stage> {
 /// The revision of the receivers. A change of any position's flow increments it.
 ///
 /// Why: the worker opens the receivers again when the revision changes.
-static REV: AtomicU64 = AtomicU64::new(0);
+static REVISION: AtomicU64 = AtomicU64::new(0);
 
-/// Converts peaks to dBFS, rounded to 0.1 dB (−120 for silence). Why: the API sends levels in dBFS to the meters.
-fn db(v: &[f32]) -> Vec<f64> {
-    v.iter().map(|p| if *p > 1e-6 { (20.0 * p.log10() as f64 * 10.0).round() / 10.0 } else { -120.0 }).collect()
+/// Converts peaks to decibels full scale, rounded to 0.1 decibel (−120 for silence). Why: the API sends levels in
+/// decibels full scale to the meters.
+fn decibels_full_scale(peaks: &[f32]) -> Vec<f64> {
+    peaks.iter().map(|peak| if *peak > 1e-6 { (20.0 * peak.log10() as f64 * 10.0).round() / 10.0 } else { -120.0 }).collect()
 }
 
 /// Gives the GET /api/stage reply: the positions, the masters, the error and the ranges.
 ///
 /// Why: the face polls it to draw the set and the meters. The signal path and the parameters read it too.
 pub fn status() -> Value {
-    let s = lock(stage());
-    let positions: Vec<Value> = s
+    let stage = lock(stage());
+    let positions: Vec<Value> = stage
         .positions
         .iter()
         .enumerate()
-        .map(|(k, p)| json!({"n": k + 1, "flow": p.flow, "label": p.label, "x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db, "on": p.on, "dbfs": db(&p.peak)}))
+        .map(|(position_index, position)| json!({"n": position_index + 1, "flow": position.flow, "label": position.label, "x": position.across, "y": position.depth, "z": position.pull, "level_db": position.level_decibels, "on": position.on, "dbfs": decibels_full_scale(&position.peak)}))
         .collect();
-    let masters: Vec<Value> = s
+    let masters: Vec<Value> = stage
         .masters
         .iter()
         .enumerate()
-        .map(|(m, x)| json!({"n": m + 1, "format": x.format, "master_db": x.master_db, "channels": channels_of(&x.format),
-            "out_flow": out_id(m), "out_label": out_label(m), "out_dbfs": db(&x.peak)}))
+        .map(|(master_index, master)| json!({"n": master_index + 1, "format": master.format, "master_db": master.master_decibels, "channels": channels_of(&master.format),
+            "out_flow": out_id(master_index), "out_label": out_label(master_index), "out_dbfs": decibels_full_scale(&master.peak)}))
         .collect();
-    json!({"positions": positions, "masters": masters, "error": s.error, "level_range": LEVEL_RANGE, "formats": FORMATS})
+    json!({"positions": positions, "masters": masters, "error": stage.error, "level_range": LEVEL_RANGE, "formats": FORMATS})
 }
 
 /// Gives the devices of the stage (GET /api/plugins): the sixteen positions, then the three M477 masters.
@@ -171,49 +174,49 @@ pub fn status() -> Value {
 /// Why: the Tap lists each module's receivers and transmitters, and the circuit board of the stage meters its inputs
 /// and its mix from its master (XTM.WBSps.ca#165). The call is fast: it only reads the stage under its lock.
 pub fn devices() -> Vec<wbs_plugin::Device> {
-    let s = lock(stage());
-    let mut v: Vec<wbs_plugin::Device> = s
+    let stage = lock(stage());
+    let mut devices: Vec<wbs_plugin::Device> = stage
         .positions
         .iter()
         .enumerate()
-        .map(|(k, p)| wbs_plugin::Device {
-            id: format!("pos{}", k + 1),
-            label: format!("POSITION {}", k + 1),
+        .map(|(position_index, position)| wbs_plugin::Device {
+            id: format!("pos{}", position_index + 1),
+            label: format!("POSITION {}", position_index + 1),
             kind: "position".into(),
-            on: p.on && !p.flow.is_empty(),
-            reads: (!p.flow.is_empty()).then(|| p.flow.clone()).into_iter().collect(),
-            endpoints: vec![format!("/api/stage#{}", k + 1)],
-            extra: json!({"x": p.x, "y": p.y, "z": p.z, "level_db": p.level_db}),
+            on: position.on && !position.flow.is_empty(),
+            reads: (!position.flow.is_empty()).then(|| position.flow.clone()).into_iter().collect(),
+            endpoints: vec![format!("/api/stage#{}", position_index + 1)],
+            extra: json!({"x": position.across, "y": position.depth, "z": position.pull, "level_db": position.level_decibels}),
             ..Default::default()
         })
         .collect();
     // (the flow of each position that is on, each flow one time: every master mixes them all)
     let mut mixed: Vec<String> = Vec::new();
-    for p in s.positions.iter().filter(|p| p.on && !p.flow.is_empty()) {
-        if !mixed.contains(&p.flow) {
-            mixed.push(p.flow.clone());
+    for position in stage.positions.iter().filter(|position| position.on && !position.flow.is_empty()) {
+        if !mixed.contains(&position.flow) {
+            mixed.push(position.flow.clone());
         }
     }
-    v.extend(s.masters.iter().enumerate().map(|(m, x)| wbs_plugin::Device {
-        id: format!("master{}", m + 1),
-        label: out_label(m),
+    devices.extend(stage.masters.iter().enumerate().map(|(master_index, master)| wbs_plugin::Device {
+        id: format!("master{}", master_index + 1),
+        label: out_label(master_index),
         kind: "master".into(),
-        on: x.out.is_some(),
-        writes: vec![out_id(m)],
+        on: master.out.is_some(),
+        writes: vec![out_id(master_index)],
         reads: mixed.clone(),
-        endpoints: vec![format!("/api/stage#master{}", m + 1)],
-        extra: json!({"format": x.format, "channels": channels_of(&x.format), "master_db": x.master_db}),
+        endpoints: vec![format!("/api/stage#master{}", master_index + 1)],
+        extra: json!({"format": master.format, "channels": channels_of(&master.format), "master_db": master.master_decibels}),
     }));
-    v
+    devices
 }
 
-/// Reads the number `k` of a POST, clamped to the range `r`. Ok(None): the key is not there. Err: not a number.
+/// Reads the number `key` of a POST, clamped to the range `range`. Ok(None): the key is not there. Err: not a number.
 ///
 /// Why: each numeric field of a POST uses the same check and the same error text.
-fn num(d: &Map<String, Value>, k: &str, r: [f64; 2]) -> Result<Option<f64>, String> {
-    match d.get(k) {
+fn number_field(body: &Map<String, Value>, key: &str, range: [f64; 2]) -> Result<Option<f64>, String> {
+    match body.get(key) {
         None => Ok(None),
-        Some(v) => v.as_f64().map(|x| Some(x.clamp(r[0], r[1]))).ok_or_else(|| format!("{k} must be a number ({} … {})", r[0], r[1])),
+        Some(value) => value.as_f64().map(|number| Some(number.clamp(range[0], range[1]))).ok_or_else(|| format!("{key} must be a number ({} … {})", range[0], range[1])),
     }
 }
 
@@ -221,54 +224,54 @@ fn num(d: &Map<String, Value>, k: &str, r: [f64; 2]) -> Result<Option<f64>, Stri
 ///
 /// Why: the face, the parameters (IS-07, IS-12, the API card, LOGIC) and the placements set the stage through it. A
 /// position cannot take one of the stage's own mixes, because that makes a loop.
-pub fn post(d: &Map<String, Value>) -> Result<Value, String> {
-    if let Some(n) = d.get("n") {
-        let n = n.as_u64().filter(|n| (1..=POSITIONS as u64).contains(n)).ok_or(format!("n must be 1 … {POSITIONS}"))? as usize - 1;
-        let flow = match d.get("flow") {
+pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
+    if let Some(number) = body.get("n") {
+        let position_index = number.as_u64().filter(|number| (1..=POSITIONS as u64).contains(number)).ok_or(format!("n must be 1 … {POSITIONS}"))? as usize - 1;
+        let flow = match body.get("flow") {
             None => None,
-            Some(v) => {
-                let v = v.as_str().ok_or("flow must be a flow id or \"\"")?.trim().to_string();
-                if (0..MASTERS).any(|m| out_id(m) == v) {
-                    return Err(format!("a position cannot take the stage's own mix {v}"));
+            Some(value) => {
+                let flow = value.as_str().ok_or("flow must be a flow id or \"\"")?.trim().to_string();
+                if (0..MASTERS).any(|master_index| out_id(master_index) == flow) {
+                    return Err(format!("a position cannot take the stage's own mix {flow}"));
                 }
-                Some(v)
+                Some(flow)
             }
         };
-        let mut s = lock(stage());
-        let p = &mut s.positions[n];
-        if let Some(f) = flow {
-            if p.flow != f {
-                p.flow = f;
-                p.label.clear();
-                p.peak.clear();
-                REV.fetch_add(1, Ordering::AcqRel);
+        let mut stage = lock(stage());
+        let position = &mut stage.positions[position_index];
+        if let Some(flow) = flow {
+            if position.flow != flow {
+                position.flow = flow;
+                position.label.clear();
+                position.peak.clear();
+                REVISION.fetch_add(1, Ordering::AcqRel);
             }
         }
-        if let Some(x) = num(d, "x", [-1.0, 1.0])? {
-            p.x = x;
+        if let Some(across) = number_field(body, "x", [-1.0, 1.0])? {
+            position.across = across;
         }
-        if let Some(y) = num(d, "y", [0.0, 1.0])? {
-            p.y = y;
+        if let Some(depth) = number_field(body, "y", [0.0, 1.0])? {
+            position.depth = depth;
         }
-        if let Some(z) = num(d, "z", [-1.0, 1.0])? {
-            p.z = z;
+        if let Some(pull) = number_field(body, "z", [-1.0, 1.0])? {
+            position.pull = pull;
         }
-        if let Some(l) = num(d, "level_db", LEVEL_RANGE)? {
-            p.level_db = l;
+        if let Some(level) = number_field(body, "level_db", LEVEL_RANGE)? {
+            position.level_decibels = level;
         }
-        if let Some(v) = d.get("on") {
-            p.on = wbs_pyshim::truthy(v);
+        if let Some(value) = body.get("on") {
+            position.on = wbs_pyshim::truthy(value);
         }
     } else {
-        let m = d.get("master").and_then(Value::as_u64).filter(|m| (1..=MASTERS as u64).contains(m)).ok_or(format!("n (1 … {POSITIONS}) or master (1 … {MASTERS}) is missing"))? as usize - 1;
-        let mut s = lock(stage());
-        let x = &mut s.masters[m];
-        if let Some(f) = d.get("format") {
-            let f = f.as_str().filter(|f| FORMATS.contains(f)).ok_or("format must be 2.0, 4.0 or 5.1")?;
-            x.format = f.to_string();
+        let master_index = body.get("master").and_then(Value::as_u64).filter(|number| (1..=MASTERS as u64).contains(number)).ok_or(format!("n (1 … {POSITIONS}) or master (1 … {MASTERS}) is missing"))? as usize - 1;
+        let mut stage = lock(stage());
+        let master = &mut stage.masters[master_index];
+        if let Some(value) = body.get("format") {
+            let format = value.as_str().filter(|format| FORMATS.contains(format)).ok_or("format must be 2.0, 4.0 or 5.1")?;
+            master.format = format.to_string();
         }
-        if let Some(l) = num(d, "master_db", LEVEL_RANGE)? {
-            x.master_db = l;
+        if let Some(level) = number_field(body, "master_db", LEVEL_RANGE)? {
+            master.master_decibels = level;
         }
     }
     save();
@@ -286,7 +289,7 @@ pub fn start() {
         return;
     }
     store::restore();
-    REV.fetch_add(1, Ordering::AcqRel);
+    REVISION.fetch_add(1, Ordering::AcqRel);
     std::thread::Builder::new().name("stage".into()).spawn(mix::worker).ok();
 }
 
@@ -299,38 +302,38 @@ mod tests {
 
     #[test]
     fn devices_sixteen_positions_three_masters() {
-        let d = devices();
-        let mut want: Vec<String> = (1..=POSITIONS).map(|n| format!("pos{n}")).collect();
-        want.extend((1..=MASTERS).map(|n| format!("master{n}")));
-        assert_eq!(d.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), want);
-        assert_eq!(d[POSITIONS].writes, ["wbs-stage-mix"]);
-        assert_eq!(d[POSITIONS + 2].writes, ["wbs-stage-mix-3"]);
+        let listed = devices();
+        let mut want: Vec<String> = (1..=POSITIONS).map(|number| format!("pos{number}")).collect();
+        want.extend((1..=MASTERS).map(|number| format!("master{number}")));
+        assert_eq!(listed.iter().map(|device| device.id.clone()).collect::<Vec<_>>(), want);
+        assert_eq!(listed[POSITIONS].writes, ["wbs-stage-mix"]);
+        assert_eq!(listed[POSITIONS + 2].writes, ["wbs-stage-mix-3"]);
     }
 
     /// A master names the flows that it mixes: not a position that is off, and each flow once (XTM.WBSps.ca#165).
     #[test]
     fn a_master_reads_the_live_positions() {
-        let _one = POSITIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let post = |v: Value| post(v.as_object().unwrap()).unwrap();
-        for (n, flow, on) in [(1, "wbs-flow-a", true), (2, "wbs-flow-b", false), (3, "wbs-flow-a", true), (4, "wbs-flow-c", true)] {
-            post(json!({"n": n, "flow": flow, "on": on}));
+        let _one = POSITIONS_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let post = |body: Value| post(body.as_object().unwrap()).unwrap();
+        for (number, flow, on) in [(1, "wbs-flow-a", true), (2, "wbs-flow-b", false), (3, "wbs-flow-a", true), (4, "wbs-flow-c", true)] {
+            post(json!({"n": number, "flow": flow, "on": on}));
         }
-        let d = devices();
-        assert!(d[POSITIONS..].iter().all(|m| m.reads == ["wbs-flow-a", "wbs-flow-c"]));
+        let listed = devices();
+        assert!(listed[POSITIONS..].iter().all(|master| master.reads == ["wbs-flow-a", "wbs-flow-c"]));
     }
 
-    fn power(g: &[f64]) -> f64 {
-        g.iter().map(|v| v * v).sum()
+    fn power(gains: &[f64]) -> f64 {
+        gains.iter().map(|gain| gain * gain).sum()
     }
 
     #[test]
     fn the_pan_keeps_the_power() {
-        for f in FORMATS {
-            for xi in -10..=10 {
-                for yi in 0..=10 {
-                    let g = pan(f, xi as f64 / 10.0, yi as f64 / 10.0);
-                    assert_eq!(g.len(), channels_of(f));
-                    assert!((power(&g) - 1.0).abs() < 1e-9, "{f} at {xi},{yi}: {}", power(&g));
+        for format in FORMATS {
+            for across_step in -10..=10 {
+                for depth_step in 0..=10 {
+                    let gains = pan(format, across_step as f64 / 10.0, depth_step as f64 / 10.0);
+                    assert_eq!(gains.len(), channels_of(format));
+                    assert!((power(&gains) - 1.0).abs() < 1e-9, "{format} at {across_step},{depth_step}: {}", power(&gains));
                 }
             }
         }
@@ -338,18 +341,18 @@ mod tests {
 
     #[test]
     fn where_it_stands_is_where_it_sounds() {
-        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-        let g = pan("2.0", -1.0, 0.5);
-        assert!(near(g[0], 1.0) && near(g[1], 0.0), "hard left");
-        let g = pan("2.0", 0.0, 0.0);
-        assert!(near(g[0], g[1]), "centre is even");
-        let g = pan("5.1", 0.0, 1.0);
-        assert!(near(g[2], 1.0), "upstage centre is the centre speaker");
-        assert_eq!(g[3], 0.0, "nothing to the LFE");
-        let g = pan("5.1", 1.0, 0.0);
-        assert!(near(g[5], 1.0), "downstage right is the right surround");
-        let g = pan("4.0", -1.0, 1.0);
-        assert!(near(g[0], 1.0), "upstage left is the left front");
+        let near = |first: f64, second: f64| (first - second).abs() < 1e-9;
+        let gains = pan("2.0", -1.0, 0.5);
+        assert!(near(gains[0], 1.0) && near(gains[1], 0.0), "hard left");
+        let gains = pan("2.0", 0.0, 0.0);
+        assert!(near(gains[0], gains[1]), "centre is even");
+        let gains = pan("5.1", 0.0, 1.0);
+        assert!(near(gains[2], 1.0), "upstage centre is the centre speaker");
+        assert_eq!(gains[3], 0.0, "nothing to the LFE");
+        let gains = pan("5.1", 1.0, 0.0);
+        assert!(near(gains[5], 1.0), "downstage right is the right surround");
+        let gains = pan("4.0", -1.0, 1.0);
+        assert!(near(gains[0], 1.0), "upstage left is the left front");
     }
 
     #[test]
@@ -357,31 +360,31 @@ mod tests {
         assert_eq!(level_gain(-60.0), 0.0, "flat on the floor is off");
         assert!((level_gain(0.0) - 1.0).abs() < 1e-12);
         assert!((20.0 * level_gain(99.0).log10() - 10.0).abs() < 1e-9, "no taller than +10");
-        let mut p = Position::new(0);
-        p.level_db = -6.0;
-        let t = p.target("2.0");
-        assert!((power(&t) - level_gain(-6.0).powi(2)).abs() < 1e-9);
-        p.on = false;
-        assert!(p.target("5.1").iter().all(|g| *g == 0.0));
+        let mut position = Position::new(0);
+        position.level_decibels = -6.0;
+        let target = position.target("2.0");
+        assert!((power(&target) - level_gain(-6.0).powi(2)).abs() < 1e-9);
+        position.on = false;
+        assert!(position.target("5.1").iter().all(|gain| *gain == 0.0));
     }
 
     #[test]
     fn three_masters_three_mixes() {
         assert_eq!(out_id(0), "wbs-stage-mix");
         assert_eq!(out_id(2), "wbs-stage-mix-3");
-        let mut d = Map::new();
-        d.insert("n".into(), json!(1));
-        d.insert("flow".into(), json!("wbs-stage-mix-2"));
-        assert!(post(&d).is_err(), "a position never takes the stage's own mix");
+        let mut body = Map::new();
+        body.insert("n".into(), json!(1));
+        body.insert("flow".into(), json!("wbs-stage-mix-2"));
+        assert!(post(&body).is_err(), "a position never takes the stage's own mix");
     }
 
     #[test]
     fn sixteen_marks() {
         let marks: Vec<(f64, f64)> = (0..POSITIONS).map(home).collect();
-        assert!(marks.iter().all(|(x, y)| (-1.0..=1.0).contains(x) && (0.0..=1.0).contains(y)));
-        for (i, a) in marks.iter().enumerate() {
-            for b in &marks[i + 1..] {
-                assert!(a != b, "every mark its own place");
+        assert!(marks.iter().all(|(across, depth)| (-1.0..=1.0).contains(across) && (0.0..=1.0).contains(depth)));
+        for (mark_index, mark) in marks.iter().enumerate() {
+            for other in &marks[mark_index + 1..] {
+                assert!(mark != other, "every mark its own place");
             }
         }
     }
