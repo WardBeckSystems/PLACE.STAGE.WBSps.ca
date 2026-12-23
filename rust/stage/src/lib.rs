@@ -289,6 +289,10 @@ pub fn start() {
         return;
     }
     store::restore();
+    // where the sources stand, for the mix manifest (the SPROCKETS sidecar and the flux capacitor's list)
+    wbs_rackio::manifest::register_places("stage", || {
+        lock(stage()).positions.iter().filter(|position| !position.flow.is_empty()).map(|position| wbs_rackio::manifest::Placed { flow: position.flow.clone(), across: position.across, ahead: position.depth, delay_seconds: None }).collect()
+    });
     REVISION.fetch_add(1, Ordering::AcqRel);
     std::thread::Builder::new().name("stage".into()).spawn(mix::worker).ok();
 }

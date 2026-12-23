@@ -567,6 +567,12 @@ pub fn start() {
         return;
     }
     store::restore();
+    // where the sources stand and how late they are heard, for the mix manifest (the SPROCKETS sidecar and the flux capacitor's list)
+    wbs_rackio::manifest::register_places("venues", || {
+        VENUES.iter().flat_map(|&venue| {
+            lock(place(venue)).positions.iter().filter(|position| !position.flow.is_empty()).map(|position| wbs_rackio::manifest::Placed { flow: position.flow.clone(), across: position.across, ahead: position.depth, delay_seconds: Some(delay_seconds(venue, position.across, position.depth)) }).collect::<Vec<_>>()
+        }).collect()
+    });
     for venue in VENUES {
         mix::outputs(venue);
         wake(venue);
