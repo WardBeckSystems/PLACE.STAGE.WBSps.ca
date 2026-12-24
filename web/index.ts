@@ -12,7 +12,7 @@
  * faces.ts draws the modules. Without the Tap, the rack is dim.
  */
 
-import { PPP, pushOfY, yOfPush } from '../../../../src/modules/venue/faces';
+import { PAN_PUSH_PICK, pushOfDepth, depthOfPush } from '../../../../src/modules/venue/faces';
 import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../../../src/modules/insert-rack';
 import { knobDragT, wheelT } from '../../../../src/modules/knob-drag';
 import { racks } from '../../../../src/audio/engine/racks';
@@ -126,9 +126,9 @@ export class StageView {
     if (key === 'lv') return { knob: levelKnob(), now: stage.position(positionNumber).level_db, send: (value) => stage.setPosition(positionNumber, { level_db: value }) };
     // PAN / PUSH / PICK: the across of the position, its depth (+1 far … −1 near) and its height.
     const position = stage.position(positionNumber), clamp = (value: number) => Math.max(-1, Math.min(1, value));
-    if (key === 'pan') return { knob: PPP.pan, now: position.x, send: (value) => stage.setPosition(positionNumber, { x: clamp(value) }) };
-    if (key === 'push') return { knob: PPP.push, now: pushOfY(position.y, [1, -1]), send: (value) => stage.setPosition(positionNumber, { y: clamp(yOfPush(value, [1, -1])) }) };
-    if (key === 'pull') return { knob: PPP.pull, now: -(position.z ?? 0), send: (value) => stage.setPosition(positionNumber, { z: clamp(-value) }) };
+    if (key === 'pan') return { knob: PAN_PUSH_PICK.pan, now: position.x, send: (value) => stage.setPosition(positionNumber, { x: clamp(value) }) };
+    if (key === 'push') return { knob: PAN_PUSH_PICK.push, now: pushOfDepth(position.y, [1, -1]), send: (value) => stage.setPosition(positionNumber, { y: clamp(depthOfPush(value, [1, -1])) }) };
+    if (key === 'pull') return { knob: PAN_PUSH_PICK.pull, now: -(position.z ?? 0), send: (value) => stage.setPosition(positionNumber, { z: clamp(-value) }) };
     if (key === 'mlv' && masterNumber) return { knob: masterKnob(), now: stage.master(masterNumber).master_db, send: (value) => stage.setMix(masterNumber, { master_db: value }) };
     return null;
   }

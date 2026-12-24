@@ -15,7 +15,7 @@
  */
 
 import { demoScrew } from '../../../../src/modules/venue/meter-column';
-import { PPP, pushOfY } from '../../../../src/modules/venue/faces';
+import { PAN_PUSH_PICK, pushOfDepth } from '../../../../src/modules/venue/faces';
 import type { Panel, PanelKnob } from '../../../../src/modules/insert-rack';
 import { panelHtml, vuSize } from '../../../../src/modules/insert-rack';
 import { racks } from '../../../../src/audio/engine/racks';
@@ -52,7 +52,7 @@ const positionPanel: Panel = {
     { ...levelKnob(), at: [centre, 67] }, { kind: 'text', at: [centre, 52.5], s: 'LEVEL', size: 2.1 },
     // PAN / PUSH / PICK, the three knobs of the M470F (user, 2026-12-09: "this needs the pan push pull controls").
     // PICK was PULL (user, 2026-12-10). The M456B of the places has them too.
-    PPP.pan, PPP.push, PPP.pull,
+    PAN_PUSH_PICK.pan, PAN_PUSH_PICK.push, PAN_PUSH_PICK.pull,
     { kind: 'text', at: [centre - 12, 35], s: 'PAN', size: 1.9 }, { kind: 'text', at: [centre, 35], s: 'PUSH', size: 1.9 }, { kind: 'text', at: [centre + 12, 35], s: 'PICK', size: 1.9 },
     { kind: 'led', label: 'the position has signal', at: [centre - 11, 24], colour: 'green', meter: 'sig' },
     { kind: 'push', key: 'on', label: 'the position ON (off: it stands but is not heard)', at: [centre, 24], d: 8, colour: 'white' },
@@ -97,7 +97,7 @@ export const setHtml = (): string => `<section class="wbs-mod st-mod st-set" dat
 /** Gives the M456B POSITION of position `positionNumber`. Why: index.ts draws it again when the pick or the state changes. */
 export function positionHtml(positionNumber: number): string {
   const position = stage.position(positionNumber);
-  const values = { lv: position.level_db, on: position.on, prev: false, next: false, pan: position.x, push: pushOfY(position.y, [1, -1]), pull: -(position.z ?? 0) };
+  const values = { lv: position.level_db, on: position.on, prev: false, next: false, pan: position.x, push: pushOfDepth(position.y, [1, -1]), pull: -(position.z ?? 0) };
   const html = {
     name: `<span class="st-name" data-st-name="${positionNumber}" role="button" tabindex="0" title="Name position ${positionNumber}"></span>`,
     in: pick(positionNumber, position.flow, position.label),

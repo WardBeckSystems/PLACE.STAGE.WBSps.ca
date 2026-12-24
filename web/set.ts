@@ -26,7 +26,7 @@
  */
 
 import { demoOn, demoDb, demoOutDb, vuOf, drawColumn, litMask } from '../../../../src/modules/venue/meter-column';
-import { glowBox, textPic, written, type TextBox } from '../../../../src/modules/venue/glow-pics';
+import { glowBox, textPicture, written, type TextBox } from '../../../../src/modules/venue/glow-pics';
 import { stage, positionName, tall, decibelsOf, formatDecibels, type Position, type Format } from './stage';
 
 // The set, in metres: half its width, its depth, the riser (upstage of RISER_START, RISER_HEIGHT high), the tallest
@@ -244,7 +244,7 @@ export class StageSet {
         // Its glow is a picture (XTM src/modules/venue/glow-pics.ts, #115), not a shadowBlur in each frame.
         glowBox(context, screenHorizontal - boxWidth / 2, screenVertical - boxHeight / 2, boxWidth, boxHeight, glow * 18 * pixelRatio, palette.live, palette.speaker, glow > 0 ? palette.live : palette.off, 1.5 * pixelRatio);
         context.beginPath(); context.arc(screenHorizontal, screenVertical + boxHeight * 0.12, boxWidth * 0.3, 0, Math.PI * 2); context.stroke();
-        textPic(context, name, screenHorizontal, screenVertical - boxHeight / 2 - 2 * pixelRatio, font(boxWidth * 0.42), palette.ink, 'bottom');
+        textPicture(context, name, screenHorizontal, screenVertical - boxHeight / 2 - 2 * pixelRatio, font(boxWidth * 0.42), palette.ink, 'bottom');
       });
     }
 
@@ -264,9 +264,9 @@ export class StageSet {
       const body = !hasSource ? '' : !position.on ? palette.off : live ? palette.live : palette.legend;
       const picked = position.n === this.picked, column = hasSource && columnHeight > 0;
       // The ballistics move in each frame, drawn or not; the column shows only its lit rings.
-      const { vu: volumeUnits, pk: heldPeak } = column
+      const { vu: volumeUnits, peak: heldPeak } = column
         ? vuOf(`stage.${position.n}`, (demo || stage.online) && position.on ? signal : -120)
-        : { vu: -60, pk: -60 };
+        : { vu: -60, peak: -60 };
       const label = hasSource ? positionName(position) : String(position.n);
       said.push(position.n, markHorizontal, markVertical, baseHorizontal, baseVertical, topHorizontal, topVertical, radiusHorizontal, radiusVertical, picked, body, column, column ? litMask(volumeUnits, heldPeak) : 0, label);
       operations.push(() => {
@@ -282,12 +282,12 @@ export class StageSet {
         // The column is a floating AMS-81, as tall as its level, lit by what it plays.
         if (column) {
           drawColumn({
-            g: context, dpr: pixelRatio, bx: baseHorizontal, by: baseVertical, tx: topHorizontal, ty: topVertical, rx: radiusHorizontal, ry: radiusVertical,
-            vu: volumeUnits, pk: heldPeak, off: palette.off, cap: picked ? palette.pick : body,
+            context: context, pixelRatio: pixelRatio, footHorizontal: baseHorizontal, footVertical: baseVertical, topHorizontal: topHorizontal, topVertical: topVertical, radiusAcross: radiusHorizontal, ringDepth: radiusVertical,
+            vu: volumeUnits, peak: heldPeak, off: palette.off, cap: picked ? palette.pick : body,
           });
         }
         // Its name over its top (yellow: the user's label). The number on the mark while it has no source.
-        textPic(context, label, topHorizontal, (column ? topVertical - radiusVertical : baseVertical - radiusVertical) - 3 * pixelRatio, font(radiusHorizontal * 0.85), picked ? palette.pick : hasSource ? palette.ink : palette.off, 'bottom');
+        textPicture(context, label, topHorizontal, (column ? topVertical - radiusVertical : baseVertical - radiusVertical) - 3 * pixelRatio, font(radiusHorizontal * 0.85), picked ? palette.pick : hasSource ? palette.ink : palette.off, 'bottom');
       });
     }
     if (this.drag?.mode === 'lift' || this.drag?.mode === 'pull') {
@@ -296,7 +296,7 @@ export class StageSet {
       const text = this.drag.mode === 'lift' ? formatDecibels(position.level_db) : `PICK ${pick > 0 ? '+' : ''}${Math.round(pick * 100)}`;
       if (hit) {
         said.push(text, hit.baseHorizontal, hit.baseVertical, hit.radiusHorizontal);
-        operations.push(() => textPic(context, text, hit.baseHorizontal, hit.baseVertical + hit.radiusVertical + 3 * pixelRatio, font(hit.radiusHorizontal * 0.8), palette.pick, 'top'));
+        operations.push(() => textPicture(context, text, hit.baseHorizontal, hit.baseVertical + hit.radiusVertical + 3 * pixelRatio, font(hit.radiusHorizontal * 0.8), palette.pick, 'top'));
       }
     }
 
