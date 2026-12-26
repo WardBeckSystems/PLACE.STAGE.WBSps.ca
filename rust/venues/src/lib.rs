@@ -508,16 +508,32 @@ static STARTED: OnceLock<()> = OnceLock::new();
 static RUNNING: [std::sync::atomic::AtomicBool; VENUES.len()] = [const { std::sync::atomic::AtomicBool::new(false) }; VENUES.len()];
 
 /// Tells if place `venue` is in use: a position has a source (the place is picked: PLACEMENT, SPORTS and PLACES send
-/// their positions), TALK is held on a zone, or something reads the place's mix or one of its zones (the flow is
-/// born: the router, a transmitter, a meter, a page).
+/// their positions), TALK is held on a zone, or something read the place's mix or one of its zones in the last
+/// seconds (the router, a transmitter, a page that draws it).
 ///
 /// Why: fifteen places each ran a worker, picked or not (Ward-Beck-Audio-Tap#38: "places start a worker only when
 /// picked"). A zone's own sources do not count: every zone takes the console's master by default (zones::SOURCE_DEFAULT), and a
-/// zone that nothing reads is heard by nobody. Once a reader wants a zone, its flow is born and the place runs.
+/// zone that nothing reads is heard by nobody. A reader that wants a zone or looks at its head marks it (wbs_mxl
+/// readers.rs), and the place runs; it stops when the last reader left. "Born" alone does not count: one look made a
+/// ring and kept its place running until the Tap stopped.
 fn wanted(venue: Venue) -> bool {
     let state = lock(place(venue));
-    let born = |flow_slot: &Option<Arc<MxlFlow>>| flow_slot.as_ref().is_some_and(|flow| flow.is_born());
-    state.positions.iter().any(|position| !position.flow.is_empty()) || state.zones.iter().any(|zone| zone.talk || born(&zone.out)) || born(&state.master.out)
+    let read = |flow_slot: &Option<Arc<MxlFlow>>| flow_slot.as_ref().is_some_and(|flow| read_lately(flow, wbs_mxl::rings_eager()));
+    state.positions.iter().any(|position| !position.flow.is_empty()) || state.zones.iter().any(|zone| zone.talk || read(&zone.out)) || read(&state.master.out)
+}
+
+/// How long a reader's mark counts: a reader marks each second, so ten seconds without a mark is a reader that left.
+const READ_KEEP: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Tells if somebody read `flow` within `READ_KEEP`: the flow is born and its `read.stamp` (wbs_mxl readers.rs) is
+/// young. With `eager` (WBS_RINGS_EAGER=1) a born flow counts, because an outside reader leaves no mark; so does a
+/// flow with no stamp at all (a Tap whose readers do not mark).
+fn read_lately(flow: &MxlFlow, eager: bool) -> bool {
+    flow.is_born()
+        && (eager
+            || std::fs::metadata(std::path::Path::new(flow.flow_dir()).join("read.stamp"))
+                .and_then(|metadata| metadata.modified())
+                .map_or(true, |marked| marked.elapsed().map_or(true, |age| age < READ_KEEP)))
 }
 
 /// Starts the worker of place `venue` when it is in use and has none. Gives true when a worker runs now.
@@ -558,7 +574,7 @@ pub(crate) fn unused(venue: Venue) -> bool {
 
 /// Starts the places: it restores the saved settings, makes the output flows of each place (unborn: no ring until a
 /// reader wants one) and starts the worker of each place in use. A watch thread starts a place when it comes into
-/// use by a reader (its flow is born).
+/// use by a reader.
 ///
 /// Why: plugin.rs calls it when the MXL engine is up. A second call does nothing. The flows are made here so that
 /// the router and the transmitters find a place that does not run, and their want wakes it (Tap #38).
@@ -602,8 +618,7 @@ mod tests {
     }
 
 
-    /// A place is in use with a position source, with TALK held, or when a reader wants its mix or a zone (the flow
-    /// is born). The default zone source (the console's master) alone does not run it (Tap #38).
+    /// A place is in use with a position source, with TALK held, or when a reader wants or reads its mix or a zone. The default zone source (the console's master) alone does not run it (Tap #38).
     #[test]
     fn a_place_runs_only_in_use() {
         let venue = Venue::Swimming;
@@ -622,6 +637,11 @@ mod tests {
         assert!(!wanted(venue), "a listed, unborn zone: nobody reads it");
         flow.birth();
         assert!(wanted(venue), "a reader wants the zone");
+        // The last reader left: its mark ages out, and the born flow alone keeps nothing running.
+        let stamp = std::fs::File::options().write(true).create(true).truncate(false).open(std::path::Path::new(flow.flow_dir()).join("read.stamp")).expect("the reader mark");
+        stamp.set_modified(std::time::SystemTime::now() - 2 * READ_KEEP).expect("an old mark");
+        assert!(!read_lately(&flow, false), "born, and nobody reads it any more");
+        assert!(read_lately(&flow, true), "an outside reader leaves no mark: eager rings count");
         lock(place(venue)).zones[0].out = None;
         flow.close();
         let _ = std::fs::remove_dir_all(&folder);
