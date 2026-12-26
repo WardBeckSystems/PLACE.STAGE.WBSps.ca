@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "interfaceVersion": 1,
+  "path": "Placements.WBSps.ca/Places/PLACE.STAGE.WBSps.ca",
+  "shell": {
+    "repository": "https://github.com/WardBeckSystems/XTM.WBSps.ca.git",
+    "commit": "a9f051b65b3c317d087279e534c4ec13c90a34f0"
+  },
+  "takes": {
+    "shell": [
+      "src/audio/engine/racks",
+      "src/core/tap-base",
+      "src/modules/elma-knob",
+      "src/modules/flow-options",
+      "src/modules/insert-rack",
+      "src/modules/knob-drag",
+      "src/modules/masking-tape",
+      "src/modules/square-vu",
+      "src/modules/venue/current",
+      "src/modules/venue/faces",
+      "src/modules/venue/glow-pics",
+      "src/modules/venue/inputs",
+      "src/modules/venue/meter-column",
+      "src/modules/venue/pop-out",
+      "src/modules/visible-loop",
+      "src/modules/wink",
+      "src/state/statebase",
+      "src/views/xtm/lib/dot-keyboard",
+      "src/views/xtm/lib/dot-name",
+      "src/views/xtm/lib/dot-select"
+    ],
+    "otherModules": [],
+    "packages": [],
+    "audioTapWorkspace": [
+      "(the workspace itself)",
+      "serde_json",
+      "wbs-golden",
+      "wbs-insert-dsp",
+      "wbs-log",
+      "wbs-mxl",
+      "wbs-plugin",
+      "wbs-plugin-build",
+      "wbs-rackio",
+      "wbs-values"
+    ],
+    "gitCrates": [],
+    "outside": []
+  },
+  "selfContained": false,
+  "notYet": [
+    "its Rust crate builds only inside the Audio Tap workspace"
+  ]
+}
