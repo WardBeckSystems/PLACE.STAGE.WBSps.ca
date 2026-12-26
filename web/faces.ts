@@ -15,6 +15,7 @@
  */
 
 import { demoScrew } from '../../../../src/modules/venue/meter-column';
+import { popOutKeyHtml } from '../../../../src/modules/venue/pop-out';
 import { PAN_PUSH_PICK, pushOfDepth } from '../../../../src/modules/venue/faces';
 import type { Panel, PanelKnob } from '../../../../src/modules/insert-rack';
 import { panelHtml, vuSize } from '../../../../src/modules/insert-rack';
@@ -90,7 +91,7 @@ function pick(positionNumber: number, current: string, label: string): string {
 export const setHtml = (): string => `<section class="wbs-mod st-mod st-set" data-rack-units="8" aria-label="M456 STAGE" title="M456 STAGE: where a position stands is its pan, how tall it stands is how loud. Drag a column to move it, drag its top (or the wheel) to make it taller or shorter">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M456</span></div>
     <div class="st-screen"><canvas></canvas></div>
-    <div class="wbs-mod-does">STAGE</div>
+    <div class="vn-layers">${popOutKeyHtml()}</div><div class="wbs-mod-does">STAGE</div>
   ${demoScrew()}
   </section>`;
 
