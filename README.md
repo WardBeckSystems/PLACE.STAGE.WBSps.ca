@@ -145,6 +145,15 @@ The face imports shared parts only through the XTM shell (`src/modules/*`, `src/
 comes from `src/modules/elma-knob.ts`, and the wink key from `src/modules/wink.ts`. Both crates are mounted in the
 Tap as `modules/PLACE.STAGE.WBSps.ca/` and depend only on the shell libraries.
 
+## Test this repository alone
+
+A clone of this repository is enough: the shared crates come from git. On Linux, first install `libasound2-dev libudev-dev pkg-config`.
+
+```sh
+cargo test --locked --manifest-path rust/stage/Cargo.toml
+cargo test --locked --manifest-path rust/venues/Cargo.toml
+```
+
 ## Licence
 
 Licensed under the Apache License 2.0 (see LICENSE and NOTICE). © 2016 Tony Kuzub, contributor and maintainer.
