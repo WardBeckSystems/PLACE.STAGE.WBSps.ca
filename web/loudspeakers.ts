@@ -44,6 +44,7 @@ import { onPlacement } from '../../../../src/modules/venue/current';
 import { tapBase } from '../../../../src/core/tap-base';
 import { racks } from '../../../../src/audio/engine/racks';
 import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../../../../src/views/xtm/lib/dot-select';
+import { escapeMarkup } from '../../../../src/core/escape-markup';
 
 /** The Tap's address. */
 const DAEMON = tapBase();
@@ -68,8 +69,6 @@ export interface Zone {
   amb?: boolean; amb_src?: string; amb_label?: string; amb_settings?: { mode?: number }; amb_gain_db?: number; amb_noise_db?: number;
 }
 
-/** Escapes text for HTML (HyperText Markup Language). Why: names and labels go into innerHTML. */
-const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 /** Gives the key of the picked place (default: stage). Why: the zones belong to the picked place. */
 const place = (): string => { try { return localStorage.getItem(PLACE_KEY) || 'stage'; } catch { return 'stage'; } };
 /** Gives the rotation of the LEVEL knob for a level, in degrees (−135 … +135). */
@@ -125,7 +124,7 @@ function zoneModuleHtml(zone: Zone, online: boolean): string {
   const rowNameRight = (silk: string, key: string) => `${online ? key.replace(' disabled', '') : key}<span class="mf-silk">${silk}</span>`;
   const keys = KEYS.map(([label, title, on]) =>
     row(label === 'SUB' && on(zone) ? `SUB ${SUB.exec(zone.src)![1]}` : label, wink(`data-ls-src="${label}" data-ls-zone="${zone.n}"`, on(zone), `${label}: ${title}`, 'green'))).join('');
-  const other = !KEYS.some(([, , on]) => on(zone)) && zone.src ? `<span class="ls-other" title="${escapeHtml(zone.label || zone.src)}">${dotName(zone.label || zone.src, 8, '', 'red')}</span>` : '';
+  const other = !KEYS.some(([, , on]) => on(zone)) && zone.src ? `<span class="ls-other" title="${escapeMarkup(zone.label || zone.src)}">${dotName(zone.label || zone.src, 8, '', 'red')}</span>` : '';
   const talkbackSource = zone.tb_src ? (zone.tb_label || zone.tb_src) : `the M718P PAGING ZONE ${zone.n} (its pages, else its intercom key ZONE ${zone.n})`;
   // The LIMITER, as on the M466: yellow knobs, the red `LIM` key under its lamp, the LIMIT 12 / 6 lamps.
   const threshold = zone.lim_thld_db ?? THRESHOLD_DEFAULT, release = zone.lim_rls_s ?? 0.5, disabledAttribute = online ? '' : ' disabled';
@@ -134,32 +133,32 @@ function zoneModuleHtml(zone: Zone, online: boolean): string {
   // RMS: the M466R RMS Limiter before the limiter, the slow (thermal) limit (XTM.WBSps.ca#139); out until pressed in.
   const rmsThreshold = zone.rms_thld_db ?? RMS_THRESHOLD_DEFAULT;
   const rmsWink = wink(`data-ls-k="rms" data-ls-zone="${zone.n}"`, !!zone.rms, 'RMS: the slow RMS limiter in, before LIM (the loudspeakers\' long-term power)', true);
-  const lamp = (lampKey: string, colour: string, title: string) => `<i class="ir-led ir-led-${colour}" data-ls-lamp="${lampKey}" title="${escapeHtml(title)}"></i>`;
+  const lamp = (lampKey: string, colour: string, title: string) => `<i class="ir-led ir-led-${colour}" data-ls-lamp="${lampKey}" title="${escapeMarkup(title)}"></i>`;
   const limiter = `<div class="ls-lim">
         <span class="ls-lim-leds">${lamp('led12', 'amber', 'LIMIT 12: it takes 12 dB or more')}<b>12</b>${lamp('led6', 'green', 'LIMIT 6: it takes 6 dB or more')}<b>6</b></span>
         <span class="mf-lbl">LIMIT</span>
         <div class="wr-pan ls-lim-knob" style="--rot:${thresholdAngle(threshold)}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
-          <input type="range" class="wr-mix-pan" data-ls-thld="${zone.n}" min="${THRESHOLD_RANGE[0]}" max="${THRESHOLD_RANGE[1]}" step="0.5" value="${threshold}" aria-label="${escapeHtml(`${zone.name} LIMIT THLD`)}" title="${escapeHtml(`LIMIT THLD ${formatThreshold(threshold)}: the loudspeakers never get more (double-click: +${THRESHOLD_DEFAULT})`)}"${disabledAttribute}></div>
+          <input type="range" class="wr-mix-pan" data-ls-thld="${zone.n}" min="${THRESHOLD_RANGE[0]}" max="${THRESHOLD_RANGE[1]}" step="0.5" value="${threshold}" aria-label="${escapeMarkup(`${zone.name} LIMIT THLD`)}" title="${escapeMarkup(`LIMIT THLD ${formatThreshold(threshold)}: the loudspeakers never get more (double-click: +${THRESHOLD_DEFAULT})`)}"${disabledAttribute}></div>
         <span class="mf-lbl">LIMIT THLD</span>
         <span class="ls-rms"><span class="ls-lim-key">${lamp('lim_led', 'red', 'LIM: the limiter is taking 1 dB or more')}${limiterKey}</span>
           <span class="ls-lim-key">${lamp('rms_led', 'red', 'RMS: the RMS limiter is taking 1 dB or more')}${online ? rmsWink.replace(' disabled', '') : rmsWink}</span></span>
         <span class="ls-rms"><span class="mf-lbl">LIM</span><span class="mf-lbl">RMS</span></span>
         <span class="ls-rms"><span class="wr-pan ls-lim-knob" style="--rot:${releaseTravel(release) * 270 - 135}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
-          <input type="range" class="wr-mix-pan" data-ls-rls="${zone.n}" min="0" max="1" step="0.01" value="${releaseTravel(release).toFixed(2)}" aria-label="${escapeHtml(`${zone.name} limiter RLS`)}" title="${escapeHtml(`RLS ${release} s: the limiter's release (double-click: 0.5 s)`)}"${disabledAttribute}></span>
+          <input type="range" class="wr-mix-pan" data-ls-rls="${zone.n}" min="0" max="1" step="0.01" value="${releaseTravel(release).toFixed(2)}" aria-label="${escapeMarkup(`${zone.name} limiter RLS`)}" title="${escapeMarkup(`RLS ${release} s: the limiter's release (double-click: 0.5 s)`)}"${disabledAttribute}></span>
           <span class="wr-pan ls-lim-knob" style="--rot:${rmsThresholdAngle(rmsThreshold)}deg"><span class="wr-elma ir-knob">${elmaKnobSvg('yellow')}</span>
-          <input type="range" class="wr-mix-pan" data-ls-rmst="${zone.n}" min="${RMS_THRESHOLD_RANGE[0]}" max="${RMS_THRESHOLD_RANGE[1]}" step="0.5" value="${rmsThreshold}" aria-label="${escapeHtml(`${zone.name} RMS THLD`)}" title="${escapeHtml(`RMS THLD ${rmsThreshold} dBFS RMS over ${zone.rms_win_s ?? 1} s: the loudspeakers' long-term power (double-click: ${RMS_THRESHOLD_DEFAULT})`)}"${disabledAttribute}></span></span>
+          <input type="range" class="wr-mix-pan" data-ls-rmst="${zone.n}" min="${RMS_THRESHOLD_RANGE[0]}" max="${RMS_THRESHOLD_RANGE[1]}" step="0.5" value="${rmsThreshold}" aria-label="${escapeMarkup(`${zone.name} RMS THLD`)}" title="${escapeMarkup(`RMS THLD ${rmsThreshold} dBFS RMS over ${zone.rms_win_s ?? 1} s: the loudspeakers' long-term power (double-click: ${RMS_THRESHOLD_DEFAULT})`)}"${disabledAttribute}></span></span>
         <span class="ls-rms"><span class="mf-lbl">RLS</span><span class="mf-lbl">THLD</span></span>
       </div>`;
-  return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${zone.n}" data-bs-flow="${escapeHtml(zone.out_flow)}" aria-label="${escapeHtml(`M495 ${zone.name}`)}">
+  return `<section class="wbs-mod ls-mod${online ? '' : ' ir-idle'}" data-ls="${zone.n}" data-bs-flow="${escapeMarkup(zone.out_flow)}" aria-label="${escapeMarkup(`M495 ${zone.name}`)}">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M495</span></div>
     <div class="mf-page ls-page">
-      <span class="ls-name" data-ls-name="${zone.n}" role="button" tabindex="0" title="${escapeHtml(`ZONE ${zone.n}: ${zone.name}. Click to name it`)}">${dotName(zone.name, 8, '', 'yellow')}</span>
-      <div class="ls-vu" data-ls-vu="${zone.n}" title="${escapeHtml(`${zone.out_flow}: what leaves for the loudspeakers`)}">${squareVuSvg(undefined, 'crop')}</div>
+      <span class="ls-name" data-ls-name="${zone.n}" role="button" tabindex="0" title="${escapeMarkup(`ZONE ${zone.n}: ${zone.name}. Click to name it`)}">${dotName(zone.name, 8, '', 'yellow')}</span>
+      <div class="ls-vu" data-ls-vu="${zone.n}" title="${escapeMarkup(`${zone.out_flow}: what leaves for the loudspeakers`)}">${squareVuSvg(undefined, 'crop')}</div>
       <div class="ls-keys ls-src">${limiter}${keys}</div>
       ${other}
       <div class="ls-keys ls-ctl">
         <div class="ls-dim"><div class="wr-pan ls-dim-knob" style="--rot:${dimAngle(zone.dim_db ?? -20)}deg">${ELMA_GAIN}
-          <input type="range" class="wr-mix-pan" data-ls-dim="${zone.n}" min="${DIM[0]}" max="${DIM[1]}" step="1" value="${zone.dim_db ?? -20}" aria-label="${escapeHtml(`${zone.name} DIM level`)}" title="${escapeHtml(`DIM LEVEL ${formatLevel(zone.dim_db ?? -20)}: how much quieter DIM makes it (double-click: −20 dB)`)}"${online ? '' : ' disabled'}></div>
+          <input type="range" class="wr-mix-pan" data-ls-dim="${zone.n}" min="${DIM[0]}" max="${DIM[1]}" step="1" value="${zone.dim_db ?? -20}" aria-label="${escapeMarkup(`${zone.name} DIM level`)}" title="${escapeMarkup(`DIM LEVEL ${formatLevel(zone.dim_db ?? -20)}: how much quieter DIM makes it (double-click: −20 dB)`)}"${online ? '' : ' disabled'}></div>
           <span class="mf-lbl">DIM LVL</span>${ambientKey(zone, online)}</div>
         ${rowNameRight('MUTE', wink(`data-ls-k="mute" data-ls-zone="${zone.n}"`, zone.mute, 'MUTE (the relay; its LED lit)', true))}
         ${rowNameRight('DIM', wink(`data-ls-k="dim" data-ls-zone="${zone.n}"`, zone.dim, `DIM ${formatLevel(zone.dim_db ?? -20)}`))}
@@ -167,10 +166,10 @@ function zoneModuleHtml(zone: Zone, online: boolean): string {
         ${rowNameRight('TALK', wink(`data-ls-talk="${zone.n}"`, zone.talk || !!zone.keyed, `TALK (held): ${talkbackSource} to these loudspeakers, the programme dipped 15 dB`, true))}
       </div>
       <div class="wr-pan ls-level" style="--rot:${levelAngle(zone.level_db)}deg">${ELMA_GAIN}
-        <input type="range" class="wr-mix-pan" data-ls-level="${zone.n}" min="${LEVEL[0]}" max="${LEVEL[1]}" step="0.5" value="${zone.level_db}" aria-label="${escapeHtml(`${zone.name} level`)}" title="${escapeHtml(`LEVEL ${formatLevel(zone.level_db)} (double-click: 0 dB)`)}"${online ? '' : ' disabled'}></div>
+        <input type="range" class="wr-mix-pan" data-ls-level="${zone.n}" min="${LEVEL[0]}" max="${LEVEL[1]}" step="0.5" value="${zone.level_db}" aria-label="${escapeMarkup(`${zone.name} level`)}" title="${escapeMarkup(`LEVEL ${formatLevel(zone.level_db)} (double-click: 0 dB)`)}"${online ? '' : ' disabled'}></div>
       <span class="mf-lbl">LEVEL</span>
     </div>
-    <div class="wbs-mod-does">${escapeHtml(`ZONE ${zone.n}`)}</div>
+    <div class="wbs-mod-does">${escapeMarkup(`ZONE ${zone.n}`)}</div>
   </section>`;
 }
 
@@ -186,7 +185,7 @@ function ambientKey(zone: Zone, online: boolean): string {
   const gain = zone.amb && zone.amb_src ? `, +${(zone.amb_gain_db ?? 0).toFixed(1)} dB now` : '';
   const title = `AMB (M417 Ambient Compensator): ${gated ? 'GATED' : 'CONT'}, ${microphone}${gain}. The name: CONT / GATED and the microphone`;
   const key = wink(`data-ls-amb="${zone.n}"`, !!zone.amb && !!zone.amb_src, title, 'green');
-  return `<span class="ls-amb">${online ? key.replace(' disabled', '') : key}<span class="mf-lbl ls-amb-pick" data-ls-amb-pick="${zone.n}" role="button" tabindex="0" title="${escapeHtml(title)}">${gated ? 'AMB G' : 'AMB'}</span></span>`;
+  return `<span class="ls-amb">${online ? key.replace(' disabled', '') : key}<span class="mf-lbl ls-amb-pick" data-ls-amb-pick="${zone.n}" role="button" tabindex="0" title="${escapeMarkup(title)}">${gated ? 'AMB G' : 'AMB'}</span></span>`;
 }
 
 /**

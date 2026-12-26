@@ -22,11 +22,10 @@ import { panelHtml, vuSize } from '../../../../src/modules/insert-rack';
 import { racks } from '../../../../src/audio/engine/racks';
 import { flowOptions } from '../../../../src/modules/flow-options';
 import { stage, FORMATS, STAGE_MIXES, LEVEL, formatDecibels } from './stage';
+import { escapeMarkup } from '../../../../src/core/escape-markup';
 
 /** The width of one module, in millimetres (8 HP (Horizontal Pitch)). Why: the panels are drawn in millimetres. */
 export const STRIP = 40.64;
-/** Escapes text for HTML (HyperText Markup Language). Why: flow labels and errors go into innerHTML. */
-export const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 
 /** Gives the LEVEL knob of the M456B: −60 (OFF) … +10 decibels. Why: the panel and the drag use the same knob. */
 export const levelKnob = (): PanelKnob => ({
@@ -83,8 +82,8 @@ function pick(positionNumber: number, current: string, label: string): string {
   // The options of the flows are made one time and shared by each picker. The picker holds only the picked one
   // until it opens (XTM (Ward-Beck XTM console) issue 65).
   const { attribute: attributes, options: options } = flowOptions('stage', (flow) => STAGE_MIXES.includes(flow.id), current);
-  const lost = current && !racks.flows.some((flow) => flow.id === current) ? `<option value="${escapeHtml(current)}" selected>${escapeHtml(label || current)}</option>` : '';
-  return `<select class="ir-rx-pick"${attributes} data-st-input="${positionNumber}" data-dm-cols="8" data-dm-rows="2" aria-label="${escapeHtml(`POSITION ${positionNumber} source`)}"${stage.online ? '' : ' disabled title="Start the Ward-Beck Audio Tap: it does the mixing"'}><option value="">${stage.online ? `POS ${positionNumber} —` : 'no TAP'}</option>${lost}${options}</select>`;
+  const lost = current && !racks.flows.some((flow) => flow.id === current) ? `<option value="${escapeMarkup(current)}" selected>${escapeMarkup(label || current)}</option>` : '';
+  return `<select class="ir-rx-pick"${attributes} data-st-input="${positionNumber}" data-dm-cols="8" data-dm-rows="2" aria-label="${escapeMarkup(`POSITION ${positionNumber} source`)}"${stage.online ? '' : ' disabled title="Start the Ward-Beck Audio Tap: it does the mixing"'}><option value="">${stage.online ? `POS ${positionNumber} —` : 'no TAP'}</option>${lost}${options}</select>`;
 }
 
 /** Gives the M456 STAGE: the set fills the face. Why: index.ts makes the canvas one time and keeps it. */
@@ -104,7 +103,7 @@ export function positionHtml(positionNumber: number): string {
     in: pick(positionNumber, position.flow, position.label),
   };
   return `<div class="ir-slot st-slot" data-rack-units="1" data-st-slot="pos">
-    <section class="wbs-mod ir-mod st-mod" data-st="POS" aria-label="M456B POSITION ${positionNumber}" title="${escapeHtml(stage.state.error || `M456B POSITION ${positionNumber}: the one picked on the stage`)}">
+    <section class="wbs-mod ir-mod st-mod" data-st="POS" aria-label="M456B POSITION ${positionNumber}" title="${escapeMarkup(stage.state.error || `M456B POSITION ${positionNumber}: the one picked on the stage`)}">
       <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M456B</span></div>
       <div class="wbs-mod-grp ir-panel-grp${stage.online ? '' : ' ir-idle'}">${panelHtml({ id: 'POS' }, positionPanel, values, html)}</div>
       <div class="wbs-mod-does">POSITION</div>
@@ -120,7 +119,7 @@ export function masterHtml(masterNumber: number, shown: boolean): string {
   const master = stage.master(masterNumber);
   const values = { fmt: Math.max(0, FORMATS.indexOf(master.format)), mlv: master.master_db };
   return `<div class="ir-slot st-slot" data-rack-units="1" data-st-slot="master${masterNumber}">
-    <section class="wbs-mod ir-mod st-mod${shown ? ' st-shown' : ''}" data-st="MASTER${masterNumber}" aria-label="M477 RETURN ${masterNumber}" title="M477 Return ${masterNumber}: what leaves speaker set ${masterNumber}, a ${escapeHtml(master.format)} mix of the stage, transmitted as ${escapeHtml(master.out_flow)}${shown ? ' (its speakers on the set)' : ' (click: its speakers on the set)'}">
+    <section class="wbs-mod ir-mod st-mod${shown ? ' st-shown' : ''}" data-st="MASTER${masterNumber}" aria-label="M477 RETURN ${masterNumber}" title="M477 Return ${masterNumber}: what leaves speaker set ${masterNumber}, a ${escapeMarkup(master.format)} mix of the stage, transmitted as ${escapeMarkup(master.out_flow)}${shown ? ' (its speakers on the set)' : ' (click: its speakers on the set)'}">
       <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M477</span></div>
       <div class="wbs-mod-grp ir-panel-grp${stage.online ? '' : ' ir-idle'}">${panelHtml({ id: `MASTER${masterNumber}` }, masterPanel, values)}</div>
       <div class="wbs-mod-does">RETURN ${masterNumber}</div>
