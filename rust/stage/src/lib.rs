@@ -260,7 +260,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             position.level_decibels = level;
         }
         if let Some(value) = body.get("on") {
-            position.on = wbs_pyshim::truthy(value);
+            position.on = wbs_values::is_switched_on(value);
         }
     } else {
         let master_index = body.get("master").and_then(Value::as_u64).filter(|number| (1..=MASTERS as u64).contains(number)).ok_or(format!("n (1 … {POSITIONS}) or master (1 … {MASTERS}) is missing"))? as usize - 1;

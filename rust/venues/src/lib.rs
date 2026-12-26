@@ -306,8 +306,8 @@ fn pick(venue: Venue, field: &Value) -> Result<(), String> {
             half: (half_across.clamp(0.05, 20000.0), half_into.clamp(0.05, 20000.0)),
             near: number_of("near").unwrap_or(0.0).max(0.0),
             room: pair("room").map(|(centre, edge)| (centre.clamp(0.0, 1.0), edge.clamp(0.0, 1.0))),
-            hall: field.get("hall").is_some_and(wbs_pyshim::truthy),
-            late: field.get("late").is_none_or(wbs_pyshim::truthy),
+            hall: field.get("hall").is_some_and(wbs_values::is_switched_on),
+            late: field.get("late").is_none_or(wbs_values::is_switched_on),
         },
         home: home_marks,
     };
@@ -396,7 +396,7 @@ fn post_zone(venue: Venue, body: &Map<String, Value>) -> Result<(), String> {
         zone.ambient.dsp.set(settings).map_err(|error| format!("zone {}: M417: {error}", zone_index + 1))?;
     }
     if let Some(value) = body.get("amb") {
-        zone.ambient.on = wbs_pyshim::truthy(value);
+        zone.ambient.on = wbs_values::is_switched_on(value);
     }
     if let Some(level) = number_field(body, "level_db", LEVEL_RANGE)? {
         zone.level_decibels = level;
@@ -404,19 +404,19 @@ fn post_zone(venue: Venue, body: &Map<String, Value>) -> Result<(), String> {
     if let Some(level) = number_field(body, "dim_db", zones::DIM_RANGE)? {
         zone.dim_decibels = level;
     }
-    let limiter_on = body.get("lim").map(wbs_pyshim::truthy);
+    let limiter_on = body.get("lim").map(wbs_values::is_switched_on);
     zone.limiter.set(limiter_on, number_field(body, "lim_thld_db", limiter::THRESHOLD_RANGE)?, number_field(body, "lim_rls_s", limiter::RELEASE_RANGE)?);
-    let rms = body.get("rms").map(wbs_pyshim::truthy);
+    let rms = body.get("rms").map(wbs_values::is_switched_on);
     zone.limiter.set_rms(rms, number_field(body, "rms_thld_db", limiter::RMS_THRESHOLD_RANGE)?, number_field(body, "rms_win_s", limiter::RMS_WINDOW_RANGE)?);
     for (key, switch) in [("mute", &mut zone.mute), ("dim", &mut zone.dim), ("mono", &mut zone.mono), ("talk", &mut zone.talk)] {
         if let Some(value) = body.get(key) {
-            *switch = wbs_pyshim::truthy(value);
+            *switch = wbs_values::is_switched_on(value);
         }
     }
     if let Some(name) = body.get("name").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
         zone.name = zones::name8(name);
     }
-    if body.get("home").is_some_and(wbs_pyshim::truthy) {
+    if body.get("home").is_some_and(wbs_values::is_switched_on) {
         (zone.across, zone.depth) = home;
     }
     let (mut across, mut depth) = (zone.across, zone.depth);
@@ -479,7 +479,7 @@ pub fn post(venue: Venue, body: &Map<String, Value>) -> Result<Value, String> {
             position.level_decibels = level;
         }
         if let Some(value) = body.get("on") {
-            position.on = wbs_pyshim::truthy(value);
+            position.on = wbs_values::is_switched_on(value);
         }
     } else {
         body.get("master").and_then(Value::as_u64).filter(|candidate| *candidate == 1).ok_or(format!("n (1 … {POSITIONS}) or master (1) is missing"))?;
