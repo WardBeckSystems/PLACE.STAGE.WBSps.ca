@@ -1,0 +1,373 @@
+{
+ "format": 1,
+ "devices": [
+  {
+   "device": "M456",
+   "title": "STAGE, M456B position and M477 returns",
+   "plugin": "stage",
+   "source": [
+    "rust/stage/src/mix.rs",
+    "rust/stage/src/render.rs",
+    "rust/stage/src/pan.rs",
+    "rust/stage/src/lib.rs",
+    "rust/stage/src/plugin.rs"
+   ],
+   "blocks": [
+    {
+     "id": "input",
+     "label": "16 POSITIONS",
+     "role": "input",
+     "does": "one flow for each position, 48 kHz"
+    },
+    {
+     "id": "mono",
+     "label": "MONO SUM",
+     "role": "mixer",
+     "does": "the average of the flow's channels"
+    },
+    {
+     "id": "peak",
+     "label": "POSITION METER",
+     "role": "meter",
+     "does": "peak of each position, before level and pan"
+    },
+    {
+     "id": "pan",
+     "label": "PAN AND LEVEL",
+     "role": "gain",
+     "does": "equal power for 2.0, 4.0 or 5.1 by across and depth; -60 dB is off, up to +10 dB; off is silent; 10 ms ramp"
+    },
+    {
+     "id": "sum",
+     "label": "THREE MIXES",
+     "role": "mixer",
+     "does": "each of the three returns sums all positions for its own format"
+    },
+    {
+     "id": "master",
+     "label": "RETURN LEVEL",
+     "role": "gain",
+     "does": "-60 dB off to +10 dB, 10 ms ramp"
+    },
+    {
+     "id": "meter",
+     "label": "RETURN VU",
+     "role": "meter",
+     "does": "peaks of each mix"
+    },
+    {
+     "id": "flow",
+     "label": "STAGE MIX FLOWS",
+     "role": "output",
+     "does": "wbs-stage-mix, -2 and -3"
+    }
+   ],
+   "connections": [
+    [
+     "input",
+     "mono"
+    ],
+    [
+     "mono",
+     "pan"
+    ],
+    [
+     "pan",
+     "sum"
+    ],
+    [
+     "sum",
+     "master"
+    ],
+    [
+     "master",
+     "flow"
+    ],
+    [
+     "mono",
+     "peak"
+    ],
+    [
+     "master",
+     "meter"
+    ]
+   ]
+  },
+  {
+   "device": "PLACE MIX",
+   "title": "Places: 16 positions and the M477 master",
+   "plugin": "venues",
+   "source": [
+    "rust/venues/src/mix.rs",
+    "rust/venues/src/pan.rs",
+    "rust/venues/src/room.rs",
+    "rust/venues/src/zones.rs",
+    "rust/venues/src/limiter.rs",
+    "rust/venues/src/lib.rs"
+   ],
+   "blocks": [
+    {
+     "id": "input",
+     "label": "16 POSITIONS",
+     "role": "input",
+     "does": "one flow, or one channel of a flow, for each position, 48 kHz"
+    },
+    {
+     "id": "mono",
+     "label": "MONO SUM",
+     "role": "mixer",
+     "does": "the average of the channels taken"
+    },
+    {
+     "id": "peak",
+     "label": "POSITION METER",
+     "role": "meter",
+     "does": "peak of each position"
+    },
+    {
+     "id": "delay",
+     "label": "DISTANCE DELAY",
+     "role": "delay",
+     "does": "places with late sound only: distance at 343 m/s, fractional, gliding over 0.15 s"
+    },
+    {
+     "id": "pan",
+     "label": "PAN AND LEVEL",
+     "role": "gain",
+     "does": "the place's own pan law times the position level (-60 dB off to +10 dB) and distance gain; 10 ms ramp"
+    },
+    {
+     "id": "send",
+     "label": "ROOM SEND",
+     "role": "gain",
+     "does": "a share set by the place and the position, only in places with a room"
+    },
+    {
+     "id": "room",
+     "label": "ROOM REVERB",
+     "role": "processor",
+     "does": "four combs and two all-passes a side; a longer set for halls"
+    },
+    {
+     "id": "sum",
+     "label": "PLACE SUM",
+     "role": "mixer",
+     "does": "the dry positions and the reverb, in 2.0, 4.0 or 5.1"
+    },
+    {
+     "id": "master",
+     "label": "MASTER LEVEL",
+     "role": "gain",
+     "does": "-60 dB off to +10 dB, 10 ms ramp"
+    },
+    {
+     "id": "meter",
+     "label": "MASTER METER",
+     "role": "meter",
+     "does": "peaks of the mix"
+    },
+    {
+     "id": "flow",
+     "label": "PLACE MIX FLOW",
+     "role": "output",
+     "does": "wbs-<place>-mix; silent and resting after 4 s with no sound"
+    }
+   ],
+   "connections": [
+    [
+     "input",
+     "mono"
+    ],
+    [
+     "mono",
+     "delay"
+    ],
+    [
+     "delay",
+     "pan"
+    ],
+    [
+     "pan",
+     "sum"
+    ],
+    [
+     "sum",
+     "master"
+    ],
+    [
+     "master",
+     "flow"
+    ],
+    [
+     "mono",
+     "peak"
+    ],
+    [
+     "delay",
+     "send"
+    ],
+    [
+     "send",
+     "room"
+    ],
+    [
+     "room",
+     "sum"
+    ],
+    [
+     "master",
+     "meter"
+    ]
+   ]
+  },
+  {
+   "device": "M495",
+   "title": "LOUDSPEAKERS: PA zones",
+   "plugin": "venues",
+   "source": [
+    "rust/venues/src/mix.rs",
+    "rust/venues/src/pan.rs",
+    "rust/venues/src/room.rs",
+    "rust/venues/src/zones.rs",
+    "rust/venues/src/limiter.rs",
+    "rust/venues/src/lib.rs",
+    "web/loudspeakers.ts"
+   ],
+   "blocks": [
+    {
+     "id": "source",
+     "label": "ZONE SOURCE",
+     "role": "switch",
+     "does": "the place mix, the console master (default), a master or a sub group flow; up to 16 zones"
+    },
+    {
+     "id": "mono",
+     "label": "MONO",
+     "role": "switch",
+     "does": "all channels get their average"
+    },
+    {
+     "id": "sensing",
+     "label": "SENSING MIC",
+     "role": "input",
+     "does": "the flow of the ambient noise"
+    },
+    {
+     "id": "ambient",
+     "label": "AMBIENT COMPENSATOR",
+     "role": "dynamics",
+     "does": "the M417 of Plugin-Core, keyed by the sensing mic, when it is on"
+    },
+    {
+     "id": "talkback",
+     "label": "TALKBACK",
+     "role": "input",
+     "does": "the chosen talkback, else the zone's paging flow"
+    },
+    {
+     "id": "key",
+     "label": "TALK KEY",
+     "role": "detector",
+     "does": "TALK, or talkback over 0.003 of full scale, held 0.5 s"
+    },
+    {
+     "id": "level",
+     "label": "LEVEL MUTE DIM",
+     "role": "gain",
+     "does": "zone level, DIM -40 to -3 dB (default -20), MUTE; the programme dips 15 dB under talk; 10 ms ramp"
+    },
+    {
+     "id": "add",
+     "label": "TALK IN",
+     "role": "mixer",
+     "does": "the talkback is added to every channel, not when muted"
+    },
+    {
+     "id": "rms",
+     "label": "RMS LIMITER",
+     "role": "dynamics",
+     "does": "the M466R: threshold -40 to 0 dB, window 0.1 to 10 s; off at start"
+    },
+    {
+     "id": "limiter",
+     "label": "PEAK LIMITER",
+     "role": "dynamics",
+     "does": "the M466L: threshold 0 to 20 (default 18, -2 dBFS), release 0.1 to 5 s, then a hard clamp at the ceiling"
+    },
+    {
+     "id": "meter",
+     "label": "ZONE VU",
+     "role": "meter",
+     "does": "peaks after the limiter; gain reduction lamps"
+    },
+    {
+     "id": "flow",
+     "label": "ZONE FLOWS",
+     "role": "output",
+     "does": "wbs-<place>-zone-N, to the loudspeakers"
+    }
+   ],
+   "connections": [
+    [
+     "PLACE MIX:master",
+     "source"
+    ],
+    [
+     "source",
+     "mono"
+    ],
+    [
+     "mono",
+     "ambient"
+    ],
+    [
+     "ambient",
+     "level"
+    ],
+    [
+     "level",
+     "add"
+    ],
+    [
+     "add",
+     "rms"
+    ],
+    [
+     "rms",
+     "limiter"
+    ],
+    [
+     "limiter",
+     "flow"
+    ],
+    [
+     "sensing",
+     "ambient",
+     "control"
+    ],
+    [
+     "talkback",
+     "add"
+    ],
+    [
+     "talkback",
+     "key"
+    ],
+    [
+     "key",
+     "level",
+     "control"
+    ],
+    [
+     "key",
+     "add",
+     "control"
+    ],
+    [
+     "limiter",
+     "meter"
+    ]
+   ]
+  }
+ ]
+}

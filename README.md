@@ -1,5 +1,95 @@
 # PLACE.STAGE: the STAGE, the places and their PA zones
 
+<!-- made:blocks -->
+## Block diagrams
+
+Solid lines: audio or data. Dotted lines: side chain or control. What each block does: [BLOCKS.md](BLOCKS.md).
+
+### M456 STAGE, M456B position and M477 returns
+
+```mermaid
+flowchart LR
+    M456__input(["16 POSITIONS"])
+    M456__mono(("MONO SUM"))
+    M456__peak>"POSITION METER"]
+    M456__pan[/"PAN AND LEVEL"\]
+    M456__sum(("THREE MIXES"))
+    M456__master[/"RETURN LEVEL"\]
+    M456__meter>"RETURN VU"]
+    M456__flow(["STAGE MIX FLOWS"])
+    M456__input --> M456__mono
+    M456__mono --> M456__pan
+    M456__pan --> M456__sum
+    M456__sum --> M456__master
+    M456__master --> M456__flow
+    M456__mono --> M456__peak
+    M456__master --> M456__meter
+```
+
+### PLACE MIX Places: 16 positions and the M477 master
+
+```mermaid
+flowchart LR
+    PLACE_MIX__input(["16 POSITIONS"])
+    PLACE_MIX__mono(("MONO SUM"))
+    PLACE_MIX__peak>"POSITION METER"]
+    PLACE_MIX__delay["DISTANCE DELAY"]
+    PLACE_MIX__pan[/"PAN AND LEVEL"\]
+    PLACE_MIX__send[/"ROOM SEND"\]
+    PLACE_MIX__room["ROOM REVERB"]
+    PLACE_MIX__sum(("PLACE SUM"))
+    PLACE_MIX__master[/"MASTER LEVEL"\]
+    PLACE_MIX__meter>"MASTER METER"]
+    PLACE_MIX__flow(["PLACE MIX FLOW"])
+    PLACE_MIX__input --> PLACE_MIX__mono
+    PLACE_MIX__mono --> PLACE_MIX__delay
+    PLACE_MIX__delay --> PLACE_MIX__pan
+    PLACE_MIX__pan --> PLACE_MIX__sum
+    PLACE_MIX__sum --> PLACE_MIX__master
+    PLACE_MIX__master --> PLACE_MIX__flow
+    PLACE_MIX__mono --> PLACE_MIX__peak
+    PLACE_MIX__delay --> PLACE_MIX__send
+    PLACE_MIX__send --> PLACE_MIX__room
+    PLACE_MIX__room --> PLACE_MIX__sum
+    PLACE_MIX__master --> PLACE_MIX__meter
+```
+
+### M495 LOUDSPEAKERS: PA zones
+
+```mermaid
+flowchart LR
+    M495__source{{"ZONE SOURCE"}}
+    M495__mono{{"MONO"}}
+    M495__sensing(["SENSING MIC"])
+    M495__ambient["AMBIENT COMPENSATOR"]
+    M495__talkback(["TALKBACK"])
+    M495__key>"TALK KEY"]
+    M495__level[/"LEVEL MUTE DIM"\]
+    M495__add(("TALK IN"))
+    M495__rms["RMS LIMITER"]
+    M495__limiter["PEAK LIMITER"]
+    M495__meter>"ZONE VU"]
+    M495__flow(["ZONE FLOWS"])
+    PLACE_MIX__master --> M495__source
+    M495__source --> M495__mono
+    M495__mono --> M495__ambient
+    M495__ambient --> M495__level
+    M495__level --> M495__add
+    M495__add --> M495__rms
+    M495__rms --> M495__limiter
+    M495__limiter --> M495__flow
+    M495__sensing -.-> M495__ambient
+    M495__talkback --> M495__add
+    M495__talkback --> M495__key
+    M495__key -.-> M495__level
+    M495__key -.-> M495__add
+    M495__limiter --> M495__meter
+    PLACE_MIX__master["PLACE MIX · MASTER LEVEL"]:::outside
+    classDef outside stroke-dasharray: 4 4
+```
+
+<!-- /made:blocks -->
+
 PLACE.STAGE.WBSps.ca holds the **STAGE** of the Ward-Beck XTM and the Tap engine of the other places.
 
 - The STAGE is a 3D set with sixteen positions. It does the job of the M456 Dual Mixdown as a picture.
