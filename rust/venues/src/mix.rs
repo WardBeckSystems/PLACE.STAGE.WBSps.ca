@@ -7,10 +7,11 @@
 
 use super::{venue_index, level_gain, lock, out_id, out_label, place, rest, retire, unused, Position, LEVEL_RANGE, REV};
 use crate::{channels_of, delay_seconds, distance_gain, pan, picked, room, zones, Venue};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
+use wbs_rackio::block_loop::{self, BlockWorker, Every};
 use wbs_rackio::lead::Lead;
 use wbs_rackio::{peaks_f64, IdleWait, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
 
@@ -248,304 +249,497 @@ fn frames(inputs: &mut [In], lead: &mut Lead, now: Instant) -> usize {
     frame_count
 }
 
-/// Runs place `venue` for ever: it opens the receivers, reads each block, pans it, adds the delay and the room, writes the
-/// mix, then writes each zone.
+/// The programme input, the talkback input and the sensing microphone of its M417 (the AMBIENT key) of one zone.
+type ZoneInputs = (In, In, In);
+
+/// Gives an input that has no source.
+fn no_input() -> In {
+    In { source: String::new(), reader: None, cursor: 0 }
+}
+
+/// Gives the input of `source`, not open yet.
+fn input_of(source: &str) -> In {
+    In { source: source.to_string(), reader: None, cursor: 0 }
+}
+
+/// Takes a new source into an input, when it differs from the one that it has.
+fn take_source(input: &mut In, wanted: &str) {
+    if input.source != wanted {
+        *input = input_of(wanted);
+    }
+}
+
+/// The blocks of one pass, read from the inputs.
+struct Taken {
+    /// One mono block for each position.
+    positions: Vec<Vec<f64>>,
+    /// The programme (empty for the place's own mix) and the talkback of each zone.
+    zones: Vec<(Vec<Vec<f64>>, Vec<f64>)>,
+    /// The ambient sensing microphone of each zone.
+    sensing: Vec<Vec<f64>>,
+}
+
+impl Taken {
+    /// Tells if the place has sound in: a position, a programme or a talkback. The sensing microphones are not sound of
+    /// the place: they do not keep it awake.
+    fn heard(&self) -> bool {
+        self.positions.iter().any(|block| loud(block)) || self.zones.iter().any(|(programme, talkback)| programme.iter().any(|channel| loud(channel)) || loud(talkback))
+    }
+}
+
+/// What the worker thread of one place keeps from one pass to the next.
 ///
-/// Why: each place is one thread, so that its positions, its master and its zones use the same clock.
-pub(super) fn worker(venue: Venue) {
-    // Real-time first: a 1 millisecond loop must not wait behind the load (Ward-Beck-Audio-Tap#34).
-    let _ = wbs_rackio::rt::promote(wbs_rackio::rt::PRIO);
-    let revision = &REV[venue_index(venue)];
-    let mut seen = u64::MAX;
-    let mut inputs: Vec<In> = Vec::new();
-    // The programme input and the talkback input of each zone.
-    // And the sensing microphone of its M417 (the AMBIENT key).
-    let mut zone_inputs: Vec<(In, In, In)> = Vec::new();
-    let mut tries = Instant::now() - Duration::from_secs(10);
-    let mut clock = Lead::new(RATE, Instant::now());
-    // The place waits for the next commit of the position that is its clock (Tap #30), not a 2 … 5 millisecond poll.
-    // `idle_of`: the position (index and source) that `idle` follows.
-    let mut idle = IdleWait::new(Duration::from_millis(5));
-    let mut idle_of: Option<(usize, String)> = None;
-    let step = 1.0 - (-1.0 / (RAMP_SECONDS * RATE as f64)).exp();
-    let glide = 1.0 - (-1.0 / (GLIDE_SECONDS * RATE as f64)).exp();
-    let mut hall = venue.is_hall();
-    let mut room = if hall { room::Room::hall() } else { room::Room::default() };
-    let line = if picked(venue).is_some() { LONGEST_PICK_DELAY } else { LONGEST_DELAY };
-    // The last sound or change, and whether the place rests (TAIL_SECONDS after it).
-    let tail = Duration::from_secs_f64(TAIL_SECONDS);
-    let mut sound = Instant::now();
-    let mut resting = false;
-    // For each position: the samples of sound still in its delay line. Why: a silent position is skipped only when
-    // its line is empty of sound, not for ever once the line was made.
-    let mut ring: Vec<usize> = Vec::new();
-    loop {
-        let now_rev = revision.load(Ordering::Acquire);
-        if now_rev != seen {
-            seen = now_rev;
-            sound = Instant::now();
-            let wanted: Vec<String> = lock(place(venue)).positions.iter().map(|position| position.flow.clone()).collect();
-            if inputs.len() != wanted.len() {
-                inputs = wanted.iter().map(|source| In { source: source.clone(), reader: None, cursor: 0 }).collect();
-            }
-            for (input, wanted_source) in inputs.iter_mut().zip(&wanted) {
-                if input.source != *wanted_source {
-                    *input = In { source: wanted_source.clone(), reader: None, cursor: 0 };
-                }
-            }
-            let zone_wiring: Vec<(String, String, String)> = lock(place(venue)).zones.iter().enumerate().map(|(zone_index, zone)| (zone.source.clone(), zones::talkback_of(zone_index, &zone.talkback_source), zone.sensing_source.clone())).collect();
-            let none = || In { source: String::new(), reader: None, cursor: 0 };
-            zone_inputs.resize_with(zone_wiring.len(), || (none(), none(), none()));
-            for ((programme, talkback, sensing), (wanted_programme, wanted_talkback, wanted_sensing)) in zone_inputs.iter_mut().zip(&zone_wiring) {
-                if programme.source != *wanted_programme {
-                    *programme = In { source: wanted_programme.clone(), reader: None, cursor: 0 };
-                }
-                if talkback.source != *wanted_talkback {
-                    *talkback = In { source: wanted_talkback.clone(), reader: None, cursor: 0 };
-                }
-                if sensing.source != *wanted_sensing {
-                    *sensing = In { source: wanted_sensing.clone(), reader: None, cursor: 0 };
-                }
-            }
-            tries = Instant::now() - Duration::from_secs(10);
+/// Why: `pass` (wbs_rackio `BlockWorker`) does one block and comes back, so a test can drive the mix one pass at a time.
+/// The waits for the next commit of the clock and for the wake of a resting place are inside `mix_block`, because they
+/// end on an event and not after a time; the pass then gives a wait of zero.
+struct Mixer<'retired> {
+    venue: Venue,
+    /// Set when the place is no longer in use and its worker ends.
+    retired: &'retired AtomicBool,
+    /// The revision (REV) that was taken last. Why not wbs_rackio `Seen`: `rest` needs the number itself.
+    seen: u64,
+    inputs: Vec<In>,
+    zone_inputs: Vec<ZoneInputs>,
+    /// Opens the inputs that are not open, at most once a second.
+    tries: Every,
+    clock: Lead,
+    /// The place waits for the next commit of the position that is its clock (Tap #30), not a 2 … 5 millisecond poll.
+    idle: IdleWait,
+    /// The position (index and source) that `idle` follows.
+    idle_of: Option<(usize, String)>,
+    step: f64,
+    glide: f64,
+    hall: bool,
+    room: room::Room,
+    /// The length of the delay line of a position.
+    line: usize,
+    /// The last sound or change, and whether the place rests (TAIL_SECONDS after it).
+    sound: Instant,
+    resting: bool,
+    /// For each position: the samples of sound still in its delay line. Why: a silent position is skipped only when
+    /// its line is empty of sound, not for ever once the line was made.
+    ring: Vec<usize>,
+}
+
+/// Gives the room of a hall, or of the other places.
+fn room_of(hall: bool) -> room::Room {
+    if hall { room::Room::hall() } else { room::Room::default() }
+}
+
+impl<'retired> Mixer<'retired> {
+    /// Makes the worker of place `venue` with no input open yet.
+    fn new(venue: Venue, retired: &'retired AtomicBool) -> Mixer<'retired> {
+        let hall = venue.is_hall();
+        Mixer {
+            venue,
+            retired,
+            seen: u64::MAX,
+            inputs: Vec::new(),
+            zone_inputs: Vec::new(),
+            tries: Every::new(Duration::from_secs(1)),
+            clock: Lead::new(RATE, Instant::now()),
+            idle: IdleWait::new(Duration::from_millis(5)),
+            idle_of: None,
+            step: 1.0 - (-1.0 / (RAMP_SECONDS * RATE as f64)).exp(),
+            glide: 1.0 - (-1.0 / (GLIDE_SECONDS * RATE as f64)).exp(),
+            hall,
+            room: room_of(hall),
+            line: if picked(venue).is_some() { LONGEST_PICK_DELAY } else { LONGEST_DELAY },
+            sound: Instant::now(),
+            resting: false,
+            ring: Vec::new(),
         }
+    }
+
+    /// After a change (a new revision): takes the sources that the positions and the zones have now.
+    fn follow_settings(&mut self) {
+        let now_revision = REV[venue_index(self.venue)].load(Ordering::Acquire);
+        if now_revision == self.seen {
+            return;
+        }
+        self.seen = now_revision;
+        self.sound = Instant::now();
+        self.follow_positions();
+        self.follow_zones();
+        self.tries.now();
+    }
+
+    /// Takes the sources of the positions.
+    fn follow_positions(&mut self) {
+        let wanted: Vec<String> = lock(place(self.venue)).positions.iter().map(|position| position.flow.clone()).collect();
+        if self.inputs.len() != wanted.len() {
+            self.inputs = wanted.iter().map(|source| input_of(source)).collect();
+        }
+        for (input, wanted_source) in self.inputs.iter_mut().zip(&wanted) {
+            take_source(input, wanted_source);
+        }
+    }
+
+    /// Takes the programme, talkback and sensing sources of the zones.
+    fn follow_zones(&mut self) {
+        let zone_wiring: Vec<(String, String, String)> = lock(place(self.venue)).zones.iter().enumerate().map(|(zone_index, zone)| (zone.source.clone(), zones::talkback_of(zone_index, &zone.talkback_source), zone.sensing_source.clone())).collect();
+        self.zone_inputs.resize_with(zone_wiring.len(), || (no_input(), no_input(), no_input()));
+        for ((programme, talkback, sensing), (wanted_programme, wanted_talkback, wanted_sensing)) in self.zone_inputs.iter_mut().zip(&zone_wiring) {
+            take_source(programme, wanted_programme);
+            take_source(talkback, wanted_talkback);
+            take_source(sensing, wanted_sensing);
+        }
+    }
+
+    /// Opens the inputs that are missing, at most once a second, and tells why the others stay closed.
+    fn open_missing(&mut self) {
         let closed = |input: &In| !input.source.is_empty() && input.source != zones::MIX && input.reader.is_none();
-        if (inputs.iter().any(closed) || zone_inputs.iter().any(|(programme, talkback, sensing)| closed(programme) || closed(talkback) || closed(sensing))) && tries.elapsed() >= Duration::from_secs(1) {
-            tries = Instant::now();
-            let mut why = Vec::new();
-            for (position_index, input) in inputs.iter_mut().enumerate() {
-                if input.source.is_empty() || input.reader.is_some() {
-                    continue;
-                }
-                match Reader::open(split_source(&input.source).0) {
-                    Some(opened) if (1..=MAX_CHANNELS).contains(&opened.channels()) => {
-                        if opened.rate() != RATE {
-                            why.push(format!("POSITION {}: {} Hz (the {} runs at 48 kHz)", position_index + 1, opened.rate(), venue.name()));
-                        }
-                        input.cursor = opened.head().unwrap_or(0);
-                        lock(place(venue)).positions[position_index].label = match split_source(&input.source).1 {
-                            Some(picked_channel) => format!("{} · CH {}", opened.label(), picked_channel + 1),
-                            None => opened.label(),
-                        };
-                        input.reader = Some(opened);
-                    }
-                    Some(opened) => why.push(format!("POSITION {}: {} channels (1 … {MAX_CHANNELS})", position_index + 1, opened.channels())),
-                    None => why.push(format!("POSITION {}: {} not found", position_index + 1, input.source)),
-                }
-            }
-            for (zone_index, (programme, talkback, sensing)) in zone_inputs.iter_mut().enumerate() {
-                // 0 the programme, 1 the talkback, 2 the ambient sensing microphone
-                for (input, which) in [(programme, 0), (talkback, 1), (sensing, 2)] {
-                    match input.open() {
-                        Some(Ok(label)) => {
-                            if let Some(zone) = lock(place(venue)).zones.get_mut(zone_index) {
-                                match which { 1 => zone.talkback_label = label, 2 => zone.sensing_label = label, _ => zone.label = label }
-                            }
-                        }
-                        Some(Err(reason)) => why.push(format!("ZONE {}{}: {reason}", zone_index + 1, ["", " TALKBACK", " AMB"][which])),
-                        None => {}
-                    }
-                }
-            }
-            lock(place(venue)).error = why.join("; ");
+        let any_closed = self.inputs.iter().any(closed) || self.zone_inputs.iter().any(|(programme, talkback, sensing)| closed(programme) || closed(talkback) || closed(sensing));
+        if !(any_closed && self.tries.due(Instant::now())) {
+            return;
         }
-        // The position that is the clock now (None: the wall clock; the room and the delay lines still ring out).
-        let lead = clock.at().filter(|lead_index| inputs.get(*lead_index).is_some_and(|input| input.reader.is_some()));
-        let key = lead.map(|lead_index| (lead_index, inputs[lead_index].source.clone()));
-        if key != idle_of {
-            match lead.and_then(|lead_index| inputs[lead_index].reader.as_ref()) {
-                Some(reader) => idle.follow(reader),
-                None => idle.clear(),
-            }
-            idle_of = key;
+        let venue = self.venue;
+        let mut why: Vec<String> = self.inputs.iter_mut().enumerate().filter_map(|(position_index, input)| open_position(venue, position_index, input)).collect();
+        for (zone_index, inputs) in self.zone_inputs.iter_mut().enumerate() {
+            open_zone(venue, zone_index, inputs, &mut why);
         }
-        // The commit count before the head, so that a commit after this look ends the wait at once.
-        let commit_seen = idle.seen();
-        let frame_count = frames(&mut inputs, &mut clock, Instant::now());
-        // The field of a picked place changed between a room and a hall.
-        if venue.is_hall() != hall {
-            hall = !hall;
-            room = if hall { room::Room::hall() } else { room::Room::default() };
+        lock(place(venue)).error = why.join("; ");
+    }
+
+    /// Makes `idle` follow the position that is the clock now (None: the wall clock; the room and the delay lines still
+    /// ring out). Gives that position and the commit count, taken before the head, so that a commit after this look
+    /// ends the wait at once.
+    fn follow_clock(&mut self) -> (Option<usize>, u32) {
+        let lead = self.clock.at().filter(|lead_index| self.inputs.get(*lead_index).is_some_and(|input| input.reader.is_some()));
+        let key = lead.map(|lead_index| (lead_index, self.inputs[lead_index].source.clone()));
+        if key != self.idle_of {
+            match lead.and_then(|lead_index| self.inputs[lead_index].reader.as_ref()) {
+                Some(reader) => self.idle.follow(reader),
+                None => self.idle.clear(),
+            }
+            self.idle_of = key;
         }
-        let format = lock(place(venue)).master.format.clone();
-        let channel_count = channels_of(&format);
-        let out = ensure_out(venue, channel_count);
-        if frame_count == 0 {
-            match lead.and_then(|lead_index| inputs[lead_index].reader.as_ref()) {
-                Some(reader) => idle.wait(commit_seen, reader),
-                None => std::thread::sleep(wbs_mxl::WAKE_TIMEOUT),
-            }
-            continue;
+        (lead, self.idle.seen())
+    }
+
+    /// The field of a picked place changed between a room and a hall: a new room.
+    fn follow_hall(&mut self) {
+        if self.venue.is_hall() != self.hall {
+            self.hall = !self.hall;
+            self.room = room_of(self.hall);
         }
-        let blocks: Vec<Vec<f64>> = inputs.iter_mut().map(|input| input.take_mono(frame_count)).collect();
-        // The zone inputs, read now so that a resting place still hears them (the mix is put in below).
-        let mut zone_programmes: Vec<(Vec<Vec<f64>>, Vec<f64>)> = zone_inputs.iter_mut().map(|(programme, talkback, _)| (if programme.source == zones::MIX { Vec::new() } else { programme.take(frame_count) }, talkback.take_mono(frame_count))).collect();
-        // The ambient sensing microphones (not sound of the place: they do not keep it awake).
-        let zone_sensing: Vec<Vec<f64>> = zone_inputs.iter_mut().map(|(_, _, sensing)| sensing.take_mono(frame_count)).collect();
-        if blocks.iter().any(|block| loud(block)) || zone_programmes.iter().any(|(programme, talkback)| programme.iter().any(|channel| loud(channel)) || loud(talkback)) {
-            sound = Instant::now();
+    }
+
+    /// With no block to mix: waits for the next commit of the clock (then gives zero), else gives the wall clock's wait.
+    fn wait_for_frames(&mut self, lead: Option<usize>, commit_seen: u32) -> Duration {
+        match lead.and_then(|lead_index| self.inputs[lead_index].reader.as_ref()) {
+            Some(reader) => {
+                self.idle.wait(commit_seen, reader);
+                Duration::ZERO
+            }
+            None => wbs_mxl::WAKE_TIMEOUT,
         }
-        if sound.elapsed() >= tail {
-            // At rest: silence out, no mixing. The outputs keep their clock for the modules that read them.
-            let mut state = lock(place(venue));
-            if !resting {
-                resting = true;
-                state.positions.iter_mut().for_each(|position| position.peak.clear());
-                state.master.peak.clear();
-                state.zones.iter_mut().for_each(|zone| zone.peak.clear());
-            }
-            let mut writes = vec![(out, vec![vec![0.0; frame_count]; channel_count])];
-            for (zone_index, zone) in state.zones.iter_mut().enumerate() {
-                let width = zone.out.as_ref().map(|flow| flow.channel_count).unwrap_or(if zone.source == zones::MIX { channel_count } else { 2 });
-                writes.push((zones::ensure(venue, zone_index, zone, width), vec![vec![0.0; frame_count]; width]));
-            }
-            drop(state);
-            for (output, channels) in writes {
-                wbs_mxl::write_planar(&output, &channels);
-            }
-            // One block each REST_WAKE keeps the outputs clocked (a write ends at the clock: a longer wait would
-            // slip the flow). A change of the place (REV: position, zone, pick) ends the rest at once (Tap #38).
-            rest(venue, seen, REST_WAKE);
-            // A place not in use (no source, nothing reads its flows) stops after its tail; a first source or reader
-            // starts it again (lib.rs wake, Tap #38). Its flows stay listed, unborn.
-            if unused(venue) && retire(venue) {
-                return;
-            }
-            continue;
+    }
+
+    /// Reads one block of `frame_count` frames of each input.
+    fn take_blocks(&mut self, frame_count: usize) -> Taken {
+        let positions = self.inputs.iter_mut().map(|input| input.take_mono(frame_count)).collect();
+        // The zone inputs, read now so that a resting place still hears them (the mix is put in later).
+        let zones = self.zone_inputs.iter_mut().map(|(programme, talkback, _)| (if programme.source == zones::MIX { Vec::new() } else { programme.take(frame_count) }, talkback.take_mono(frame_count))).collect();
+        let sensing = self.zone_inputs.iter_mut().map(|(_, _, sensing)| sensing.take_mono(frame_count)).collect();
+        Taken { positions, zones, sensing }
+    }
+
+    /// At rest: silence out, no mixing. The outputs keep their clock for the modules that read them. It waits one block
+    /// (a change of the place ends the wait), and ends the worker when the place is no longer in use. Gives zero.
+    fn rest_block(&mut self, out: Arc<MxlFlow>, frame_count: usize, channel_count: usize) -> Duration {
+        let venue = self.venue;
+        for (output, channels) in self.silent_writes(out, frame_count, channel_count) {
+            wbs_mxl::write_planar(&output, &channels);
         }
-        resting = false;
+        // One block each REST_WAKE keeps the outputs clocked (a write ends at the clock: a longer wait would
+        // slip the flow). A change of the place (REV: position, zone, pick) ends the rest at once (Tap #38).
+        rest(venue, self.seen, REST_WAKE);
+        // A place not in use (no source, nothing reads its flows) stops after its tail; a first source or reader
+        // starts it again (lib.rs wake, Tap #38). Its flows stay listed, unborn.
+        if unused(venue) && retire(venue) {
+            self.retired.store(true, Ordering::Release);
+        }
+        Duration::ZERO
+    }
+
+    /// Gives a block of silence for the mix and each zone, and clears the meters when the rest starts.
+    fn silent_writes(&mut self, out: Arc<MxlFlow>, frame_count: usize, channel_count: usize) -> Vec<(Arc<MxlFlow>, Vec<Vec<f64>>)> {
+        let venue = self.venue;
+        let mut state = lock(place(venue));
+        if !self.resting {
+            self.resting = true;
+            state.positions.iter_mut().for_each(|position| position.peak.clear());
+            state.master.peak.clear();
+            state.zones.iter_mut().for_each(|zone| zone.peak.clear());
+        }
+        let mut writes = vec![(out, vec![vec![0.0; frame_count]; channel_count])];
+        for (zone_index, zone) in state.zones.iter_mut().enumerate() {
+            let width = zone.out.as_ref().map(|flow| flow.channel_count).unwrap_or(if zone.source == zones::MIX { channel_count } else { 2 });
+            writes.push((zones::ensure(venue, zone_index, zone, width), vec![vec![0.0; frame_count]; width]));
+        }
+        writes
+    }
+
+    /// Mixes the positions, the room and the MASTER LEVEL into the place's mix, under one lock.
+    fn mix_place(&mut self, format: &str, blocks: &[Vec<f64>], frame_count: usize) -> Vec<Vec<f64>> {
+        let channel_count = channels_of(format);
         let mut mix = vec![vec![0.0; frame_count]; channel_count];
         let mut send = vec![0.0; frame_count];
-        {
-            let mut state = lock(place(venue));
-            ring.resize(state.positions.len(), 0);
-            for ((position, block), left) in state.positions.iter_mut().zip(&blocks).zip(ring.iter_mut()) {
-                if block.is_empty() {
-                    position.peak.clear();
-                } else {
-                    peaks_f64(std::slice::from_ref(block), &mut position.peak);
-                }
-                // A late position (stadium, open field) still rings out of its line after its source stops; a
-                // silent position with nothing left in its line is skipped.
-                let heard = loud(block);
-                if heard && venue.is_late() {
-                    *left = line;
-                }
-                if !heard && *left == 0 {
-                    continue;
-                }
-                if !heard {
-                    *left = left.saturating_sub(frame_count);
-                }
-                let gain = position.gain() * distance_gain(venue, position.across, position.depth);
-                let target: Vec<f64> = pan::pan(venue, &format, position.across, position.depth).into_iter().map(|pan_gain| pan_gain * gain).collect();
-                let room_send_gain = pan::room_send(venue, position.across, position.depth) * gain;
-                let dry_block: Vec<f64> = if block.is_empty() { vec![0.0; frame_count] } else { block.clone() };
-                let source = if venue.is_late() { delayed(position, &dry_block, delay_seconds(venue, position.across, position.depth) * RATE as f64, glide, line) } else { dry_block };
-                position.gains.resize(channel_count, 0.0);
-                for (channel_index, (bus, target_gain)) in mix.iter_mut().zip(&target).enumerate() {
-                    let mut gain_now = position.gains[channel_index];
-                    if *target_gain == 0.0 && gain_now < 1e-6 {
-                        position.gains[channel_index] = 0.0;
-                        continue;
-                    }
-                    for (mixed, sample) in bus.iter_mut().zip(&source) {
-                        gain_now += (target_gain - gain_now) * step;
-                        *mixed += sample * gain_now;
-                    }
-                    position.gains[channel_index] = gain_now;
-                }
-                if venue.has_room() {
-                    let mut send_now = position.room;
-                    for (mixed, sample) in send.iter_mut().zip(&source) {
-                        send_now += (room_send_gain - send_now) * step;
-                        *mixed += sample * send_now;
-                    }
-                    position.room = send_now;
-                }
+        let mut state = lock(place(self.venue));
+        self.ring.resize(state.positions.len(), 0);
+        for (position_index, (position, block)) in state.positions.iter_mut().zip(blocks).enumerate() {
+            if block.is_empty() {
+                position.peak.clear();
+            } else {
+                peaks_f64(std::slice::from_ref(block), &mut position.peak);
             }
-            if venue.has_room() {
-                // The room is all around: half on the fronts, full on the surrounds (2.0: full on both sides).
-                let (room_left, room_right) = room.run(&send);
-                let put = |channel_index: usize, wet: &[f64], share: f64, mix: &mut Vec<Vec<f64>>| {
-                    if let Some(bus) = mix.get_mut(channel_index) {
-                        bus.iter_mut().zip(wet).for_each(|(mixed, sample)| *mixed += sample * share);
-                    }
-                };
-                match channel_count {
-                    2 => { put(0, &room_left, 1.0, &mut mix); put(1, &room_right, 1.0, &mut mix); }
-                    4 => { put(0, &room_left, 0.5, &mut mix); put(1, &room_right, 0.5, &mut mix); put(2, &room_left, 1.0, &mut mix); put(3, &room_right, 1.0, &mut mix); }
-                    _ => { put(0, &room_left, 0.5, &mut mix); put(1, &room_right, 0.5, &mut mix); put(4, &room_left, 1.0, &mut mix); put(5, &room_right, 1.0, &mut mix); }
-                }
-            }
-            let target = level_gain(state.master.master_decibels);
-            let mut gain = state.master.gain;
-            for frame_index in 0..frame_count {
-                gain += (target - gain) * step;
-                for channel in mix.iter_mut() {
-                    channel[frame_index] *= gain;
-                }
-            }
-            state.master.gain = gain;
-            peaks_f64(&mix, &mut state.master.peak);
+            self.mix_position(format, position_index, position, block, &mut mix, &mut send);
         }
-        wbs_mxl::write_planar(&out, &mix);
-        // The zones of the PA: each has its source (the mix, a bus, a sub …), its level, MUTE / DIM / MONO and its
-        // talkback.
-        for ((programme_input, _, _), (programme, _)) in zone_inputs.iter().zip(zone_programmes.iter_mut()) {
+        if self.venue.has_room() {
+            self.add_room(&send, &mut mix);
+        }
+        apply_master(&mut state.master, &mut mix, self.step);
+        mix
+    }
+
+    /// Delays one position in a late place, and adds it into the mix at its pan and into the room send.
+    fn mix_position(&mut self, format: &str, position_index: usize, position: &mut Position, block: &[f64], mix: &mut [Vec<f64>], send: &mut [f64]) {
+        let (venue, frame_count) = (self.venue, send.len());
+        if !self.rings(position_index, block, frame_count) {
+            return;
+        }
+        let gain = position.gain() * distance_gain(venue, position.across, position.depth);
+        let target: Vec<f64> = pan::pan(venue, format, position.across, position.depth).into_iter().map(|pan_gain| pan_gain * gain).collect();
+        let room_send_gain = pan::room_send(venue, position.across, position.depth) * gain;
+        let dry_block: Vec<f64> = if block.is_empty() { vec![0.0; frame_count] } else { block.to_vec() };
+        let source = if venue.is_late() { delayed(position, &dry_block, delay_seconds(venue, position.across, position.depth) * RATE as f64, self.glide, self.line) } else { dry_block };
+        add_panned(&source, &target, &mut position.gains, self.step, mix);
+        if venue.has_room() {
+            let mut send_now = position.room;
+            for (mixed, sample) in send.iter_mut().zip(&source) {
+                send_now += (room_send_gain - send_now) * self.step;
+                *mixed += sample * send_now;
+            }
+            position.room = send_now;
+        }
+    }
+
+    /// Tells if a position is to be mixed: it is heard, or it still rings out of its delay line.
+    ///
+    /// Why: a late position (stadium, open field) still rings out of its line after its source stops; a silent
+    /// position with nothing left in its line is skipped.
+    fn rings(&mut self, position_index: usize, block: &[f64], frame_count: usize) -> bool {
+        let left = &mut self.ring[position_index];
+        let heard = loud(block);
+        if heard && self.venue.is_late() {
+            *left = self.line;
+        }
+        if !heard && *left == 0 {
+            return false;
+        }
+        if !heard {
+            *left = left.saturating_sub(frame_count);
+        }
+        true
+    }
+
+    /// Adds the room of the send into the mix. The room is all around: half on the fronts, full on the surrounds
+    /// (2.0: full on both sides).
+    fn add_room(&mut self, send: &[f64], mix: &mut [Vec<f64>]) {
+        let (room_left, room_right) = self.room.run(send);
+        // (channel of the mix, the right side, its share)
+        let places: &[(usize, bool, f64)] = match mix.len() {
+            2 => &[(0, false, 1.0), (1, true, 1.0)],
+            4 => &[(0, false, 0.5), (1, true, 0.5), (2, false, 1.0), (3, true, 1.0)],
+            _ => &[(0, false, 0.5), (1, true, 0.5), (4, false, 1.0), (5, true, 1.0)],
+        };
+        for &(channel_index, right, share) in places {
+            if let Some(bus) = mix.get_mut(channel_index) {
+                let wet = if right { &room_right } else { &room_left };
+                bus.iter_mut().zip(wet).for_each(|(mixed, sample)| *mixed += sample * share);
+            }
+        }
+    }
+
+    /// Writes each zone of the PA: its source (the mix, a bus, a sub …), its level, MUTE / DIM / MONO and its talkback.
+    fn write_zones(&mut self, mix: &[Vec<f64>], mut programmes: Vec<(Vec<Vec<f64>>, Vec<f64>)>, sensing: Vec<Vec<f64>>, frame_count: usize) {
+        for ((programme_input, _, _), (programme, _)) in self.zone_inputs.iter().zip(programmes.iter_mut()) {
             if programme_input.source == zones::MIX {
-                *programme = mix.clone();
+                *programme = mix.to_vec();
             }
         }
-        let programmes = zone_programmes;
         let mut writes = Vec::new();
         {
-            let mut state = lock(place(venue));
-            for (zone_index, ((zone, (programme, talkback)), sensing)) in state.zones.iter_mut().zip(programmes).zip(zone_sensing).enumerate() {
-                let wide = zone.out.as_ref().map(|flow| flow.channel_count).unwrap_or(2);
-                let mut channels = if programme.is_empty() { vec![vec![0.0; frame_count]; wide] } else { programme };
-                if zone.mono && channels.len() > 1 {
-                    let share = 1.0 / channels.len() as f64;
-                    let mono: Vec<f64> = (0..frame_count).map(|frame_index| channels.iter().map(|channel| channel[frame_index]).sum::<f64>() * share).collect();
-                    channels.iter_mut().for_each(|channel| channel.copy_from_slice(&mono));
-                }
-                // The AMBIENT key: the M417 follows the crowd in the sensing microphone, on the programme, before LEVEL.
-                if zone.ambient.on && !sensing.is_empty() {
-                    ambient(&mut zone.ambient, &mut channels, &sensing);
-                }
-                // The talkback is heard while TALK is held, or while the intercom key (or the picked talkback) carries
-                // a voice.
-                if talkback.iter().any(|sample| sample.abs() > zones::KEYED) { zone.hold = zones::KEY_HOLD } else { zone.hold = zone.hold.saturating_sub(frame_count) }
-                let heard = (zone.talk || zone.hold > 0) && !talkback.is_empty();
-                let level_decibels = zone.level_decibels + if zone.dim { zone.dim_decibels } else { 0.0 } + if heard { zones::TALK_DIP_DECIBELS } else { 0.0 };
-                let target = if zone.mute { 0.0 } else { level_gain(level_decibels.max(LEVEL_RANGE[0] + 0.1)) * if zone.level_decibels <= LEVEL_RANGE[0] { 0.0 } else { 1.0 } };
-                let talk_target = if heard && !zone.mute { 1.0 } else { 0.0 };
-                let (mut gain, mut talk_gain) = (zone.gain, zone.talk_gain);
-                for frame_index in 0..frame_count {
-                    gain += (target - gain) * step;
-                    talk_gain += (talk_target - talk_gain) * step;
-                    let talk = talkback.get(frame_index).copied().unwrap_or(0.0) * talk_gain;
-                    for channel in channels.iter_mut() {
-                        channel[frame_index] = channel[frame_index] * gain + talk;
-                    }
-                }
-                (zone.gain, zone.talk_gain) = (gain, talk_gain);
-                // The limiter last: nothing after it can drive the loudspeakers past its ceiling.
-                zone.limiter.process(RATE, &mut channels);
-                peaks_f64(&channels, &mut zone.peak);
-                let out = zones::ensure(venue, zone_index, zone, channels.len());
-                writes.push((out, channels));
+            let mut state = lock(place(self.venue));
+            for (zone_index, ((zone, (programme, talkback)), sensing)) in state.zones.iter_mut().zip(programmes).zip(sensing).enumerate() {
+                let channels = self.run_zone(zone, programme, &talkback, &sensing, frame_count);
+                writes.push((zones::ensure(self.venue, zone_index, zone, channels.len()), channels));
             }
         }
         for (out, channels) in writes {
             wbs_mxl::write_planar(&out, &channels);
         }
+    }
+
+    /// Makes the block of one zone: MONO, the AMBIENT compensator, the level with the talkback, then the limiter.
+    fn run_zone(&self, zone: &mut zones::Zone, programme: Vec<Vec<f64>>, talkback: &[f64], sensing: &[f64], frame_count: usize) -> Vec<Vec<f64>> {
+        let wide = zone.out.as_ref().map(|flow| flow.channel_count).unwrap_or(2);
+        let mut channels = if programme.is_empty() { vec![vec![0.0; frame_count]; wide] } else { programme };
+        if zone.mono && channels.len() > 1 {
+            make_mono(&mut channels, frame_count);
+        }
+        // The AMBIENT key: the M417 follows the crowd in the sensing microphone, on the programme, before LEVEL.
+        if zone.ambient.on && !sensing.is_empty() {
+            ambient(&mut zone.ambient, &mut channels, sensing);
+        }
+        apply_level(zone, &mut channels, talkback, self.step, frame_count);
+        // The limiter last: nothing after it can drive the loudspeakers past its ceiling.
+        zone.limiter.process(RATE, &mut channels);
+        peaks_f64(&channels, &mut zone.peak);
+        channels
+    }
+}
+
+impl BlockWorker for Mixer<'_> {
+    /// Follows the settings and opens what is missing.
+    fn rewire(&mut self) {
+        self.follow_settings();
+        self.open_missing();
+    }
+
+    /// Mixes the block that is due, writes the mix and the zones. Gives the time to wait before the next pass.
+    fn mix_block(&mut self) -> Duration {
+        let (lead, commit_seen) = self.follow_clock();
+        let frame_count = frames(&mut self.inputs, &mut self.clock, Instant::now());
+        self.follow_hall();
+        let format = lock(place(self.venue)).master.format.clone();
+        let channel_count = channels_of(&format);
+        let out = ensure_out(self.venue, channel_count);
+        if frame_count == 0 {
+            return self.wait_for_frames(lead, commit_seen);
+        }
+        let taken = self.take_blocks(frame_count);
+        if taken.heard() {
+            self.sound = Instant::now();
+        }
+        if self.sound.elapsed() >= Duration::from_secs_f64(TAIL_SECONDS) {
+            return self.rest_block(out, frame_count, channel_count);
+        }
+        self.resting = false;
+        let mix = self.mix_place(&format, &taken.positions, frame_count);
+        wbs_mxl::write_planar(&out, &mix);
+        self.write_zones(&mix, taken.zones, taken.sensing, frame_count);
         // With a position as the clock, the next pass waits for its next commit. In silence (the wall clock), one block each
         // 20 milliseconds (50 wakes a second, not 500): the room and the delays still ring out.
-        if clock.at().is_none() {
-            std::thread::sleep(wbs_mxl::WAKE_TIMEOUT);
+        if self.clock.at().is_none() { wbs_mxl::WAKE_TIMEOUT } else { Duration::ZERO }
+    }
+}
+
+/// Opens the input of position `position_index`, when it has a source and is not open. Gives what is wrong with it.
+fn open_position(venue: Venue, position_index: usize, input: &mut In) -> Option<String> {
+    if input.source.is_empty() || input.reader.is_some() {
+        return None;
+    }
+    match Reader::open(split_source(&input.source).0) {
+        Some(opened) if (1..=MAX_CHANNELS).contains(&opened.channels()) => {
+            let why = (opened.rate() != RATE).then(|| format!("POSITION {}: {} Hz (the {} runs at 48 kHz)", position_index + 1, opened.rate(), venue.name()));
+            input.cursor = opened.head().unwrap_or(0);
+            lock(place(venue)).positions[position_index].label = match split_source(&input.source).1 {
+                Some(picked_channel) => format!("{} · CH {}", opened.label(), picked_channel + 1),
+                None => opened.label(),
+            };
+            input.reader = Some(opened);
+            why
+        }
+        Some(opened) => Some(format!("POSITION {}: {} channels (1 … {MAX_CHANNELS})", position_index + 1, opened.channels())),
+        None => Some(format!("POSITION {}: {} not found", position_index + 1, input.source)),
+    }
+}
+
+/// Opens the three inputs of zone `zone_index` that are not open, keeps their labels and adds what is wrong to `why`.
+fn open_zone(venue: Venue, zone_index: usize, (programme, talkback, sensing): &mut ZoneInputs, why: &mut Vec<String>) {
+    // 0 the programme, 1 the talkback, 2 the ambient sensing microphone
+    for (input, which) in [(programme, 0), (talkback, 1), (sensing, 2)] {
+        match input.open() {
+            Some(Ok(label)) => {
+                if let Some(zone) = lock(place(venue)).zones.get_mut(zone_index) {
+                    match which { 1 => zone.talkback_label = label, 2 => zone.sensing_label = label, _ => zone.label = label }
+                }
+            }
+            Some(Err(reason)) => why.push(format!("ZONE {}{}: {reason}", zone_index + 1, ["", " TALKBACK", " AMB"][which])),
+            None => {}
         }
     }
+}
+
+/// Adds a position's `source` into each channel of the mix at `target`, on the ramp from `gains`.
+fn add_panned(source: &[f64], target: &[f64], gains: &mut Vec<f64>, step: f64, mix: &mut [Vec<f64>]) {
+    gains.resize(mix.len(), 0.0);
+    for (channel_index, (bus, target_gain)) in mix.iter_mut().zip(target).enumerate() {
+        let mut gain_now = gains[channel_index];
+        if *target_gain == 0.0 && gain_now < 1e-6 {
+            gains[channel_index] = 0.0;
+            continue;
+        }
+        for (mixed, sample) in bus.iter_mut().zip(source) {
+            gain_now += (target_gain - gain_now) * step;
+            *mixed += sample * gain_now;
+        }
+        gains[channel_index] = gain_now;
+    }
+}
+
+/// Multiplies the mix by the MASTER LEVEL, on its ramp, and sets the meter of the master.
+fn apply_master(master: &mut super::Master, mix: &mut [Vec<f64>], step: f64) {
+    let target = level_gain(master.master_decibels);
+    let mut gain = master.gain;
+    let frame_count = mix.first().map_or(0, Vec::len);
+    for frame_index in 0..frame_count {
+        gain += (target - gain) * step;
+        for channel in mix.iter_mut() {
+            channel[frame_index] *= gain;
+        }
+    }
+    master.gain = gain;
+    peaks_f64(mix, &mut master.peak);
+}
+
+/// MONO: each channel gets the mean of all channels.
+fn make_mono(channels: &mut [Vec<f64>], frame_count: usize) {
+    let share = 1.0 / channels.len() as f64;
+    let mono: Vec<f64> = (0..frame_count).map(|frame_index| channels.iter().map(|channel| channel[frame_index]).sum::<f64>() * share).collect();
+    channels.iter_mut().for_each(|channel| channel.copy_from_slice(&mono));
+}
+
+/// Applies the zone's level (MUTE, DIM, the dip while the talkback is heard) on its ramp, and adds the talkback.
+fn apply_level(zone: &mut zones::Zone, channels: &mut [Vec<f64>], talkback: &[f64], step: f64, frame_count: usize) {
+    // The talkback is heard while TALK is held, or while the intercom key (or the picked talkback) carries a voice.
+    if talkback.iter().any(|sample| sample.abs() > zones::KEYED) { zone.hold = zones::KEY_HOLD } else { zone.hold = zone.hold.saturating_sub(frame_count) }
+    let heard = (zone.talk || zone.hold > 0) && !talkback.is_empty();
+    let level_decibels = zone.level_decibels + if zone.dim { zone.dim_decibels } else { 0.0 } + if heard { zones::TALK_DIP_DECIBELS } else { 0.0 };
+    let target = if zone.mute { 0.0 } else { level_gain(level_decibels.max(LEVEL_RANGE[0] + 0.1)) * if zone.level_decibels <= LEVEL_RANGE[0] { 0.0 } else { 1.0 } };
+    let talk_target = if heard && !zone.mute { 1.0 } else { 0.0 };
+    let (mut gain, mut talk_gain) = (zone.gain, zone.talk_gain);
+    for frame_index in 0..frame_count {
+        gain += (target - gain) * step;
+        talk_gain += (talk_target - talk_gain) * step;
+        let talk = talkback.get(frame_index).copied().unwrap_or(0.0) * talk_gain;
+        for channel in channels.iter_mut() {
+            channel[frame_index] = channel[frame_index] * gain + talk;
+        }
+    }
+    (zone.gain, zone.talk_gain) = (gain, talk_gain);
+}
+
+/// Runs place `venue` on this thread, in the loop that the audio workers share (wbs_rackio `block_loop`), until the
+/// place is no longer in use: it opens the receivers, reads each block, pans it, adds the delay and the room, writes the
+/// mix, then writes each zone.
+///
+/// Why: each place is one thread, so that its positions, its master and its zones use the same clock.
+pub(super) fn worker(venue: Venue) {
+    let retired = AtomicBool::new(false);
+    block_loop::run(|| Mixer::new(venue, &retired), Some(&retired));
 }
 
 #[cfg(test)]
@@ -621,5 +815,69 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&folder);
         assert!(all.abs_diff(5 * 48000) < 12_000, "{all} frames in 5 s");
+    }
+
+    /// One pass of the worker, with no thread: a position with a constant 0.5 comes out in the ARENA's mix at its pan,
+    /// on the 10 millisecond ramp of the position's gain and of the MASTER LEVEL, sample by sample.
+    #[test]
+    fn one_pass_pans_a_position_into_the_mix_on_the_ramp() {
+        let venue = Venue::Arena;
+        let home = engine();
+        let source = Arc::new(MxlFlow::new(&home.shm_base_dir(), &home.domain_id(), "venues-pass-input", "venues-pass-input", RATE, 1, 480_000, 256, "rack"));
+        source.set_clock_locked(false);
+        source.birth();
+        wbs_mxl::register_flow(source.clone());
+        {
+            let mut state = lock(place(venue));
+            state.positions.iter_mut().for_each(|position| position.flow.clear());
+            state.positions[0].flow = source.flow_id.clone();
+        }
+        let retired = AtomicBool::new(false);
+        let mut mixer = Mixer::new(venue, &retired);
+        mixer.pass(); // opens the receiver and makes the output
+        // The output gets its ring before the block that the test reads, as a reader's want would give it one.
+        let out = lock(place(venue)).master.out.clone().expect("the ARENA has its mix flow");
+        out.set_clock_locked(false);
+        out.birth();
+        let reader = Reader::open(&out.flow_id).expect("the mix is registered");
+        // The gains and the clock start from here.
+        let target: Vec<f64> = {
+            let mut state = lock(place(venue));
+            state.positions.iter_mut().for_each(|position| position.gains.clear());
+            state.master.gain = 0.0;
+            let (format, position) = (state.master.format.clone(), &state.positions[0]);
+            let gain = position.gain() * distance_gain(venue, position.across, position.depth);
+            pan::pan(venue, &format, position.across, position.depth).into_iter().map(|pan_gain| pan_gain * gain).collect()
+        };
+        mixer.clock = Lead::new(RATE, Instant::now());
+        std::thread::sleep(Duration::from_millis(40));
+        wbs_mxl::write_planar(&source, &[vec![0.5; 480]]);
+        mixer.pass();
+        let head = reader.head().expect("the mix was written");
+        let written = reader.read((head + reader.len() - 480) % reader.len(), 480);
+        assert_eq!(written.len(), target.len());
+        assert!(target.iter().any(|gain| *gain > 0.1), "the position is heard");
+        let step = 1.0 - (-1.0 / (RAMP_SECONDS * RATE as f64)).exp();
+        for (channel, target_gain) in written.iter().zip(&target) {
+            for (sample_index, sample) in channel.iter().enumerate() {
+                let ramp = 1.0 - (1.0 - step).powi(sample_index as i32 + 1);
+                let expected = 0.5 * target_gain * ramp * ramp;
+                assert!((f64::from(*sample) - expected).abs() < 1e-6, "sample {sample_index}: {sample} for {expected}");
+            }
+        }
+    }
+
+    /// A place with no source that nothing reads ends its worker after its tail.
+    #[test]
+    fn a_place_not_in_use_ends_its_worker_after_the_tail() {
+        let venue = Venue::Bobsleigh;
+        let retired = AtomicBool::new(false);
+        let mut mixer = Mixer::new(venue, &retired);
+        mixer.pass();
+        assert!(!retired.load(Ordering::Acquire), "a new worker mixes its tail first");
+        mixer.sound = Instant::now() - Duration::from_secs_f64(TAIL_SECONDS);
+        std::thread::sleep(Duration::from_millis(10));
+        assert_eq!(mixer.pass(), Duration::ZERO, "the rest is inside the pass");
+        assert!(retired.load(Ordering::Acquire));
     }
 }
