@@ -16,7 +16,7 @@ wbs-values = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core",
 wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "94c5518712edb512dff1b959dd6e868e6d5ca45b" }
 wbs-rackio = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "94c5518712edb512dff1b959dd6e868e6d5ca45b" }
 # The M466's limiter for the zones (limiter.rs): the M466L of Ward-Beck-Plugin-Core inserts, a library.
-wbs-insert-dsp = { package = "wbs-inserts", git = "https://github.com/WardBeckSystems/Ward-Beck-Plugin-Core", rev = "b1103d4761d7d1f8ba5533f42a72f4982275a020" }
+wbs-insert-dsp = { package = "wbs-inserts", git = "https://github.com/WardBeckSystems/Ward-Beck-Plugin-Core", rev = "009769d94eb95415d10cb569b4d946409df98c45" }
 
 [build-dependencies]
 wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "94c5518712edb512dff1b959dd6e868e6d5ca45b" }
