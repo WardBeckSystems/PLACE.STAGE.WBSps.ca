@@ -1,5 +1,1 @@
-{
- "clippy::cognitive_complexity | rust/venues/src/mix.rs | worker": [
-  68
- ]
-}
+{}
