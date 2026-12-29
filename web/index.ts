@@ -8,7 +8,7 @@
  * is is how loud it is"; "needs 2 more M477"). This file builds the rack and sends the user's clicks, drags and wheel
  * turns.
  *
- * Other files: stage.ts is the Tap client (PLACE.STAGE.WBSps.ca/rust/stage, /api/stage), set.ts draws the set,
+ * Other files: stage.ts is the Tap client (SUB MODULE - PLACE.STAGE.WBSps.ca/rust/stage, /api/stage), set.ts draws the set,
  * faces.ts draws the modules. Without the Tap, the rack is dim.
  */
 

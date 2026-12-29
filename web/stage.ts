@@ -1,6 +1,6 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * The Tap client of the STAGE. The Tap does the mixing (PLACE.STAGE.WBSps.ca/rust/stage, /api/stage; API (Application
+ * The Tap client of the STAGE. The Tap does the mixing (SUB MODULE - PLACE.STAGE.WBSps.ca/rust/stage, /api/stage; API (Application
  * Programming Interface)).
  *
  * - Sixteen positions on the set, each a receiver. Where a position stands is its pan (x across −1 … 1, y depth 0

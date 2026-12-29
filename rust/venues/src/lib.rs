@@ -1,5 +1,5 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The places of the XTM's (Ward-Beck XTM console's) PLACEMENT and SPORTS drop-ups. Each place is like the STAGE (PLACE.STAGE.WBSps.ca/rust/stage):
+//! The places of the XTM's (Ward-Beck XTM console's) PLACEMENT and SPORTS drop-ups. Each place is like the STAGE (SUB MODULE - PLACE.STAGE.WBSps.ca/rust/stage):
 //! sixteen positions, each an MXL (Media eXchange Layer) receiver summed to mono. Where a position stands is its pan. How tall it stands
 //! is its level (−60 decibels, off, flat on the floor … +10 decibels). Each place has its own meaning of the floor (pan.rs).
 //!
