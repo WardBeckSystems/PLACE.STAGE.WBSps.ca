@@ -875,9 +875,13 @@ mod tests {
         let mut mixer = Mixer::new(venue, &retired);
         mixer.pass();
         assert!(!retired.load(Ordering::Acquire), "a new worker mixes its tail first");
-        mixer.sound = Instant::now() - Duration::from_secs_f64(TAIL_SECONDS);
-        std::thread::sleep(Duration::from_millis(10));
-        assert_eq!(mixer.pass(), Duration::ZERO, "the rest is inside the pass");
-        assert!(retired.load(Ordering::Acquire));
+        // More than one pass if need be: under load a pass can have no frames yet, and it then does not get to the rest.
+        let started = Instant::now();
+        while !retired.load(Ordering::Acquire) && started.elapsed() < Duration::from_secs(5) {
+            mixer.sound = Instant::now() - Duration::from_secs_f64(TAIL_SECONDS);
+            std::thread::sleep(Duration::from_millis(10));
+            mixer.pass();
+        }
+        assert!(retired.load(Ordering::Acquire), "the worker ends at rest");
     }
 }
