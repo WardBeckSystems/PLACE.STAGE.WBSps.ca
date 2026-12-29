@@ -878,6 +878,8 @@ mod tests {
         mixer.sound = Instant::now() - Duration::from_secs_f64(TAIL_SECONDS);
         std::thread::sleep(Duration::from_millis(10));
         assert_eq!(mixer.pass(), Duration::ZERO, "the rest is inside the pass");
-        assert!(retired.load(Ordering::Acquire));
+        // With eager rings (the feature `unlocked-clock`, which a test of the whole Audio Tap workspace turns on for
+        // every crate, Ward-Beck-Audio-Tap#44) each born flow counts as read, so the place stays in use.
+        assert_eq!(retired.load(Ordering::Acquire), !wbs_mxl::rings_eager());
     }
 }
