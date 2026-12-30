@@ -1,10 +1,10 @@
-# Block diagrams: PLACE.STAGE.WBSps.ca
+# Block diagrams: SUB MODULE - PLACE.STAGE.WBSps.ca
 
 Written from `blocks.json` by `tools/block_diagrams.py`; do not edit by hand. Solid lines: audio or data. Dotted lines: side chain or control.
 
 ## M456 STAGE, M456B position and M477 returns
 
-Read from: [rust/stage/src/mix.rs](rust/stage/src/mix.rs), [rust/stage/src/render.rs](rust/stage/src/render.rs), [rust/stage/src/pan.rs](rust/stage/src/pan.rs), [rust/stage/src/lib.rs](rust/stage/src/lib.rs), [rust/stage/src/plugin.rs](rust/stage/src/plugin.rs)
+Read from: [rust/stage/src/mix.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/mix.rs), [rust/stage/src/render.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/render.rs), [rust/stage/src/pan.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/pan.rs), [rust/stage/src/lib.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/lib.rs), [rust/stage/src/plugin.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/plugin.rs)
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ flowchart LR
 
 ## PLACE MIX Places: 16 positions and the M477 master
 
-Read from: [rust/venues/src/mix.rs](rust/venues/src/mix.rs), [rust/venues/src/pan.rs](rust/venues/src/pan.rs), [rust/venues/src/room.rs](rust/venues/src/room.rs), [rust/venues/src/zones.rs](rust/venues/src/zones.rs), [rust/venues/src/limiter.rs](rust/venues/src/limiter.rs), [rust/venues/src/lib.rs](rust/venues/src/lib.rs)
+Read from: [rust/venues/src/mix.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/mix.rs), [rust/venues/src/pan.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/pan.rs), [rust/venues/src/room.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/room.rs), [rust/venues/src/zones.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/zones.rs), [rust/venues/src/limiter.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/limiter.rs), [rust/venues/src/lib.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/lib.rs)
 
 ```mermaid
 flowchart LR
@@ -82,7 +82,7 @@ flowchart LR
 
 ## M495 LOUDSPEAKERS: PA zones
 
-Read from: [rust/venues/src/mix.rs](rust/venues/src/mix.rs), [rust/venues/src/pan.rs](rust/venues/src/pan.rs), [rust/venues/src/room.rs](rust/venues/src/room.rs), [rust/venues/src/zones.rs](rust/venues/src/zones.rs), [rust/venues/src/limiter.rs](rust/venues/src/limiter.rs), [rust/venues/src/lib.rs](rust/venues/src/lib.rs), [web/loudspeakers.ts](web/loudspeakers.ts)
+Read from: [rust/venues/src/mix.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/mix.rs), [rust/venues/src/pan.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/pan.rs), [rust/venues/src/room.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/room.rs), [rust/venues/src/zones.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/zones.rs), [rust/venues/src/limiter.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/limiter.rs), [rust/venues/src/lib.rs](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/lib.rs), [web/loudspeakers.ts](web/loudspeakers.ts)
 
 ```mermaid
 flowchart LR

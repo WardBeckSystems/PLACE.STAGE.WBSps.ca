@@ -6,11 +6,11 @@
    "title": "STAGE, M456B position and M477 returns",
    "plugin": "stage",
    "source": [
-    "rust/stage/src/mix.rs",
-    "rust/stage/src/render.rs",
-    "rust/stage/src/pan.rs",
-    "rust/stage/src/lib.rs",
-    "rust/stage/src/plugin.rs"
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/mix.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/render.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/pan.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/lib.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/stage/src/plugin.rs"
    ],
    "blocks": [
     {
@@ -98,12 +98,12 @@
    "title": "Places: 16 positions and the M477 master",
    "plugin": "venues",
    "source": [
-    "rust/venues/src/mix.rs",
-    "rust/venues/src/pan.rs",
-    "rust/venues/src/room.rs",
-    "rust/venues/src/zones.rs",
-    "rust/venues/src/limiter.rs",
-    "rust/venues/src/lib.rs"
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/mix.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/pan.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/room.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/zones.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/limiter.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/lib.rs"
    ],
    "blocks": [
     {
@@ -225,12 +225,12 @@
    "title": "LOUDSPEAKERS: PA zones",
    "plugin": "venues",
    "source": [
-    "rust/venues/src/mix.rs",
-    "rust/venues/src/pan.rs",
-    "rust/venues/src/room.rs",
-    "rust/venues/src/zones.rs",
-    "rust/venues/src/limiter.rs",
-    "rust/venues/src/lib.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/mix.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/pan.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/room.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/zones.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/limiter.rs",
+    "https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca/blob/main/rust/venues/src/lib.rs",
     "web/loudspeakers.ts"
    ],
    "blocks": [
