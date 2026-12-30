@@ -96,7 +96,7 @@ PLACE.STAGE.WBSps.ca holds the **STAGE** of the Ward-Beck XTM and the Tap engine
 - Where a position stands is its pan: across = left … right, depth = front … surround.
 - How tall a position stands is its level: flat = OFF … +10 dB.
 - The XTM shows the STAGE under **PLACEMENT → STAGE**, and the PA zones under **MONITORING → LOUDSPEAKERS**.
-- The Ward-Beck Audio Tap runs the engines: crate `wbs-stage` (`/api/stage`) and crate `wbs-venues` (one path for
+- The engines are in [ENGINE.PLACE.WBSps.ca](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca); the Ward-Beck Audio Tap runs them: crate `wbs-stage` (`/api/stage`) and crate `wbs-venues` (one path for
   each place).
 - The user asked for it (user, 2026-12-06: "a STAGE that is a 3D SET that has a BUNCH OF POSITIONS ON IT … the 3d
   space is where and how the mix is panned and how tall it is is how loud it is").
@@ -149,7 +149,7 @@ Without the Tap, the bucket is dim and nothing moves.
 ## The places
 
 Crate `wbs-venues` mixes each other place in the same way: sixteen positions, one M477 master, a mix
-`wbs-<place>-mix`, and up to 16 PA zones. Each place has its own meaning of the floor (`rust/venues/src/pan.rs`).
+`wbs-<place>-mix`, and up to 16 PA zones. Each place has its own meaning of the floor (`rust/venues/src/pan.rs` in [ENGINE.PLACE](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca)).
 The faces of the places are in their own repositories:
 
 - Places: [Arena](https://github.com/WardBeckSystems/PLACE.ARENA.WBSps.ca), [Stadium](https://github.com/WardBeckSystems/PLACE.STADIUM.WBSps.ca), [Studio](https://github.com/WardBeckSystems/PLACE.STUDIO.WBSps.ca), [Gathering](https://github.com/WardBeckSystems/PLACE.GATHERING.WBSps.ca), [StudioAudience](https://github.com/WardBeckSystems/PLACE.STUDIOAUDIENCE.WBSps.ca), [ConcertHall](https://github.com/WardBeckSystems/PLACE.CONCERTHALL.WBSps.ca), [OpenField](https://github.com/WardBeckSystems/PLACE.OPENFIELD.WBSps.ca).
@@ -169,7 +169,7 @@ Each zone of the picked place is one M495 Stereo Monitor Module (`web/loudspeake
 | MUTE · DIM · MONO | The relays of the zone. |
 | TALK | Held: the talkback goes to the zone, with the programme dipped 15 dB. It is also lit while the intercom key ZONE<n> carries a voice. |
 | LEVEL | The return level of the zone (−60 dB = OFF … +10 dB; double-click: 0 dB). |
-| LIMIT 12 · 6 · LIMIT THLD · LIM · RLS | The limiter of the M466, the last stage before the loudspeakers (`rust/venues/src/limiter.rs`). LIMIT THLD: the ceiling, 0 … +20 (0 = −20 dBFS; double-click: +18 = −2 dBFS). LIM: in / out, its lamp lit at 1 dB of gain reduction. RLS: the release, 0.1 … 5 s. LIMIT 6 / 12 are lit at 6 / 12 dB. The loudspeakers never get more than the ceiling. |
+| LIMIT 12 · 6 · LIMIT THLD · LIM · RLS | The limiter of the M466, the last stage before the loudspeakers (`rust/venues/src/limiter.rs` in [ENGINE.PLACE](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca)). LIMIT THLD: the ceiling, 0 … +20 (0 = −20 dBFS; double-click: +18 = −2 dBFS). LIM: in / out, its lamp lit at 1 dB of gain reduction. RLS: the release, 0.1 … 5 s. LIMIT 6 / 12 are lit at 6 / 12 dB. The loudspeakers never get more than the ceiling. |
 
 ## API
 
@@ -190,7 +190,7 @@ POST /api/sports | /api/places  {"pick": {key, name, half: [w, d], near, room, h
 ```
 
 `<place>` is one of `arena`, `stadium`, `studio`, `gathering`, `audience`, `concerthall`, `openfield`, `bobsleigh`,
-`tennis`, `pingpong`, `hockey`, `boxing`, `swimming`, `sports`, `places`. The crate docs (`rust/venues/src/lib.rs`)
+`tennis`, `pingpong`, `hockey`, `boxing`, `swimming`, `sports`, `places`. The crate docs (`rust/venues/src/lib.rs` in [ENGINE.PLACE](https://github.com/WardBeckSystems/ENGINE.PLACE.WBSps.ca))
 give each field.
 
 - A position cannot take a stage or place mix (a loop). A zone cannot take a zone.
@@ -202,24 +202,6 @@ give each field.
 
 | File | Job |
 |---|---|
-| `rust/stage/src/lib.rs` | The STAGE's state, `GET`/`POST /api/stage`, the devices list and the start |
-| `rust/stage/src/pan.rs` | The level, the width of a format, the pan and the sixteen home marks |
-| `rust/stage/src/mix.rs` | The worker thread: the positions in, the three mixes out |
-| `rust/stage/src/render.rs` | The mix of one block: a position panned into a master, then the MASTER LEVEL, on their ramps |
-| `rust/stage/src/store.rs` | The settings in `stage.json` |
-| `rust/stage/src/plugin.rs` | The plugin for the Tap host: the route, the signal path and the parameters |
-| `rust/stage/build.rs` | Writes the plugin's endpoint catalogue |
-| `rust/venues/src/lib.rs` | The state of the places, `GET`/`POST /api/<place>`, the picks, the zones' API and the start |
-| `rust/venues/src/venue.rs` | The places, their size and sound, and the picked fields |
-| `rust/venues/src/pan.rs` | The pan of each place, the delay, the distance gain and the room send |
-| `rust/venues/src/marks.rs` | The sixteen home marks of each place |
-| `rust/venues/src/zones.rs` | The PA zones: their state, flows, names and first places |
-| `rust/venues/src/limiter.rs` | The limiter of each zone: the M466's (Plugin-Core inserts M466L), then a hard ceiling |
-| `rust/venues/src/room.rs` | The reverb of the rooms and the hall |
-| `rust/venues/src/mix.rs` | The worker thread of each place: positions, delay, room, mix and zones |
-| `rust/venues/src/store.rs` | The settings in `venues.json` |
-| `rust/venues/src/plugin.rs` | The plugin for the Tap host: one route for each place, the devices and the signal path |
-| `rust/venues/build.rs` | The build step of the plugin |
 | `web/index.ts` | The face of the STAGE rack and its events |
 | `web/faces.ts` | The markup of the M456, M456B and M477 modules |
 | `web/set.ts` | The set on its canvas: the drawing and the drags |
@@ -228,8 +210,6 @@ give each field.
 | `web/stage.css` | The face's styles |
 | `test/module-test.json` | The checks for `tools/module-test.mjs` (see [TEST.md](TEST.md)) |
 | `test/golden/` | The snapshots of the face for `tools/module-test.mjs --golden` (one file per view) |
-| `rust/stage/tests/golden.rs` | The golden-file test of the sound (see [TEST.md](TEST.md)) |
-| `rust/stage/tests/golden/` | The stored responses of `golden.rs` (one file per case) |
 
 The face imports shared parts only through the XTM shell (`src/modules/*`, `src/views/xtm/lib/*`). The Elma knob
 comes from `src/modules/elma-knob.ts`, and the wink key from `src/modules/wink.ts`. Both crates are mounted in the

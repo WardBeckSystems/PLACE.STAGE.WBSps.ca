@@ -29,7 +29,7 @@
  * The keys are at the right edge, each with its name on its left (user, 2026-12-12: "on the right with text on the
  * left of the button").
  *
- * Tap: SUB MODULE - PLACE.STAGE.WBSps.ca/rust/venues zones.rs, /api/<place> {zone: n, …}. The placement on the map is the place.
+ * Tap: SUB MODULE - ENGINE.PLACE.WBSps.ca/rust/venues zones.rs, /api/<place> {zone: n, …}. The placement on the map is the place.
  * The face imports the Elma knob and the wink key through the XTM shell (src/modules/elma-knob.ts, src/modules/wink.ts).
  */
 
