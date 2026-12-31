@@ -1,10 +1,10 @@
 {
   "format": 1,
   "interfaceVersion": 1,
-  "path": "Placements.WBSps.ca/Places/PLACE.STAGE.WBSps.ca",
+  "path": "SUB MODULE - Placements.WBSps.ca/Places/SUB MODULE - PLACE.STAGE.WBSps.ca",
   "shell": {
     "repository": "https://github.com/WardBeckSystems/XTM.WBSps.ca.git",
-    "commit": "db1b52c5c038396cba1c11b8185f8997b133ad0b"
+    "commit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7"
   },
   "takes": {
     "shell": [
@@ -32,23 +32,10 @@
     ],
     "otherModules": [],
     "packages": [],
-    "audioTapWorkspace": [
-      "(the workspace itself)",
-      "serde_json",
-      "wbs-golden",
-      "wbs-insert-dsp",
-      "wbs-log",
-      "wbs-mxl",
-      "wbs-plugin",
-      "wbs-plugin-build",
-      "wbs-rackio",
-      "wbs-values"
-    ],
+    "audioTapWorkspace": [],
     "gitCrates": [],
     "outside": []
   },
-  "selfContained": false,
-  "notYet": [
-    "its Rust crate builds only inside the Audio Tap workspace"
-  ]
+  "selfContained": true,
+  "notYet": []
 }
