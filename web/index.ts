@@ -14,13 +14,13 @@
 
 import { PAN_PUSH_PICK, pushOfDepth, depthOfPush } from '../../../../src/modules/venue/faces';
 import { installKnobDefs, toT, fromT, moveVane, type PanelKnob } from '../../../../src/modules/insert-rack';
-import { knobDragT, wheelT } from '../../../../src/modules/knob-drag';
+import { knobDragTravel, wheelTravel } from '../../../../src/modules/knob-drag';
 import { racks } from '../../../../src/audio/engine/racks';
 import { shownFrames, drawWhenShown } from '../../../../src/modules/visible-loop';
 import { setDotName } from '../../../../src/views/xtm/lib/dot-name';
 import { openDotKeyboard, type DotKeyboard } from '../../../../src/views/xtm/lib/dot-keyboard';
 import { stage, NAMES, positionName, setPositionName, POSITIONS, FORMATS, MASTERS } from './stage';
-import { demoOn, demoDb, demoOutDb, installDemo } from '../../../../src/modules/venue/meter-column';
+import { demoOn, demoDecibels, demoOutputDecibels, installDemo } from '../../../../src/modules/venue/meter-column';
 import { setHtml, positionHtml, masterHtml, levelKnob, masterKnob } from './faces';
 import { StageSet } from './set';
 import { sayPlace, placementPicked } from '../../../../src/modules/venue/current';
@@ -52,11 +52,11 @@ export class StageView {
       name: (positionNumber) => positionName(stage.position(positionNumber)), level: (positionNumber) => stage.position(positionNumber).level_db,
       setLevel: (positionNumber, decibels) => stage.setPosition(positionNumber, { level_db: decibels }),
       online: () => stage.online,
-      xy: (positionNumber) => [stage.position(positionNumber).x, stage.position(positionNumber).y],
-      setXY: (positionNumber, across, depth) => stage.setPosition(positionNumber, { x: Math.max(-1, Math.min(1, across)), y: Math.max(-1, Math.min(1, depth)) }),
+      position: (positionNumber) => [stage.position(positionNumber).x, stage.position(positionNumber).y],
+      setPosition: (positionNumber, across, depth) => stage.setPosition(positionNumber, { x: Math.max(-1, Math.min(1, across)), y: Math.max(-1, Math.min(1, depth)) }),
       depth: [1, -1],
-      z: (positionNumber) => stage.position(positionNumber).z ?? 0,
-      setZ: (positionNumber, height) => stage.setPosition(positionNumber, { z: Math.max(-1, Math.min(1, height)) }),
+      height: (positionNumber) => stage.position(positionNumber).z ?? 0,
+      setHeight: (positionNumber, height) => stage.setPosition(positionNumber, { z: Math.max(-1, Math.min(1, height)) }),
       mix: STAGE_MIXES[0], watch: (watchedElement) => stage.watch(watchedElement), onChange: (listener) => stage.onChange(listener),
     });
     racks.onChange(drawWhenShown(this.element, () => this.render())); // The flows that the selector shows.
@@ -95,7 +95,7 @@ export class StageView {
       const namedNumber = +nameElement.dataset.stName!;
       // Control+← / → goes to the neighbour positions (Control+Enter: one number up).
       const keyboardFor = (positionNumber: number): DotKeyboard => ({
-        title: `POSITION ${positionNumber} NAME`, value: NAMES[positionNumber] ?? '', max: 8, words: Object.values(NAMES),
+        title: `POSITION ${positionNumber} NAME`, value: NAMES[positionNumber] ?? '', maximum: 8, words: Object.values(NAMES),
         done: (name) => { setPositionName(positionNumber, name); this.render(); placementPicked(); },
         neighbour: (direction) => (positionNumber + direction >= 1 && positionNumber + direction <= POSITIONS ? keyboardFor(positionNumber + direction) : null),
       });
@@ -151,7 +151,7 @@ export class StageView {
     const knobEntry = this.knobOf(knob.dataset.irMod!, knob.dataset.irKey!);
     if (!knobEntry) return;
     this.dragging = true;
-    knobDragT(pointerEvent, knob, knobEntry.knob, toT(knobEntry.knob, knobEntry.now), (travel) => this.turn(knob, travel), () => { this.dragging = false; this.render(); });
+    knobDragTravel(pointerEvent, knob, knobEntry.knob, toT(knobEntry.knob, knobEntry.now), (travel) => this.turn(knob, travel), () => { this.dragging = false; this.render(); });
   }
 
   /** Turns a knob by the wheel (1 % a notch, or a step). Why: fine changes without a drag. */
@@ -161,7 +161,7 @@ export class StageView {
     const knobEntry = this.knobOf(knob.dataset.irMod!, knob.dataset.irKey!);
     if (!knobEntry) return;
     wheelEvent.preventDefault();
-    const travelStep = wheelT(wheelEvent, knobEntry.knob);
+    const travelStep = wheelTravel(wheelEvent, knobEntry.knob);
     if (travelStep) this.turn(knob, toT(knobEntry.knob, knobEntry.now) + travelStep);
   }
 
@@ -177,7 +177,7 @@ export class StageView {
     this.stamp = stage.stamp;
     if (fresh) {
       const position = stage.position(this.set.picked);
-      const lit = demoOn() ? position.on && demoDb(position.n) > -50 : stage.online && !!position.flow && Math.max(-120, ...position.dbfs) > -50;
+      const lit = demoOn() ? position.on && demoDecibels(position.n) > -50 : stage.online && !!position.flow && Math.max(-120, ...position.dbfs) > -50;
       this.element.querySelector('[data-st="POS"] [data-ir-lamp="sig"]')?.classList.toggle('lit', lit);
       // The LEVEL knob follows the column that the user drags on the set.
       // Each knob is written only when its turn changes (issue 115: the DEMO made every frame fresh, and each write restyled the module).
@@ -190,7 +190,7 @@ export class StageView {
       const needle = this.element.querySelector(`[data-st="MASTER${masterNumber}"] [data-ir-vu="out"] .ir-vu-needle`);
       const outputPeaks = stage.master(masterNumber).out_dbfs;
       // 0 VU is at the console's −20 dBFS.
-      if (needle) moveVane(needle, demoOn() ? Math.max(demoOutDb(0, performance.now() + masterNumber * 900), demoOutDb(1, performance.now() + masterNumber * 900)) + 20 : stage.online && outputPeaks.length ? Math.max(...outputPeaks) + 20 : -30);
+      if (needle) moveVane(needle, demoOn() ? Math.max(demoOutputDecibels(0, performance.now() + masterNumber * 900), demoOutputDecibels(1, performance.now() + masterNumber * 900)) + 20 : stage.online && outputPeaks.length ? Math.max(...outputPeaks) + 20 : -30);
     }
   }
 }

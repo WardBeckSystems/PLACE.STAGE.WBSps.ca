@@ -34,7 +34,7 @@
  */
 
 import { ShownTimer, shownFrames } from '../../../../src/modules/visible-loop';
-import { squareVuSvg, moveDial, SQVU_DEFS } from '../../../../src/modules/square-vu';
+import { squareVuSvg, moveDial, SQVU_DEFINITIONS } from '../../../../src/modules/square-vu';
 import { dotName } from '../../../../src/views/xtm/lib/dot-name';
 import { openDotKeyboard } from '../../../../src/views/xtm/lib/dot-keyboard';
 import { ELMA_GAIN } from '../../../../src/modules/elma-knob';
@@ -205,7 +205,7 @@ export class LoudspeakersView {
 
   /** Connects the poll, the paint and the events, and draws the view. Why: src/app.ts calls it one time. */
   build(): this {
-    if (!document.getElementById('sqvu-defs')) document.body.insertAdjacentHTML('beforeend', SQVU_DEFS);
+    if (!document.getElementById('sqvu-defs')) document.body.insertAdjacentHTML('beforeend', SQVU_DEFINITIONS);
     new ShownTimer(100, () => void this.poll()).watch(this.element);
     shownFrames(this.element, () => this.paint());
     onPlacement(() => { if (place() !== this.key) { this.key = place(); this.shape = ''; void this.poll(); } });
@@ -214,7 +214,7 @@ export class LoudspeakersView {
       const nameElement = target.closest<HTMLElement>('[data-ls-name]');
       if (nameElement) {
         const zone = this.zones[+nameElement.dataset.lsName! - 1];
-        openDotKeyboard({ title: `ZONE ${nameElement.dataset.lsName}`, value: zone?.name ?? '', max: 8, words: this.zones.map((otherZone) => otherZone.name), done: (name) => this.post({ zone: +nameElement.dataset.lsName!, name }) });
+        openDotKeyboard({ title: `ZONE ${nameElement.dataset.lsName}`, value: zone?.name ?? '', maximum: 8, words: this.zones.map((otherZone) => otherZone.name), done: (name) => this.post({ zone: +nameElement.dataset.lsName!, name }) });
         return;
       }
       const ambientPick = target.closest<HTMLElement>('[data-ls-amb-pick]');

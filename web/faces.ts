@@ -29,12 +29,12 @@ export const STRIP = 40.64;
 
 /** Gives the LEVEL knob of the M456B: −60 (OFF) … +10 decibels. Why: the panel and the drag use the same knob. */
 export const levelKnob = (): PanelKnob => ({
-  kind: 'knob', key: 'lv', label: 'LEVEL (how tall it stands)', at: [STRIP / 2, 66], d: 14, min: LEVEL[0], max: LEVEL[1], step: 0.5, unit: 'dB',
+  kind: 'knob', key: 'lv', label: 'LEVEL (how tall it stands)', at: [STRIP / 2, 66], diameter: 14, minimum: LEVEL[0], maximum: LEVEL[1], step: 0.5, unit: 'dB',
   scale: [[-60, 'OFF'], [-20, '-20'], [0, '0'], [10, '+10']], fmt: formatDecibels,
 });
 /** Gives the RETURN LEVEL knob of an M477: −60 (OFF) … +10 decibels. Why: the panel and the drag use the same knob. */
 export const masterKnob = (): PanelKnob => ({
-  kind: 'knob', key: 'mlv', label: 'RETURN LEVEL', at: [STRIP / 2, 30], d: 12, min: LEVEL[0], max: LEVEL[1], step: 0.5, unit: 'dB',
+  kind: 'knob', key: 'mlv', label: 'RETURN LEVEL', at: [STRIP / 2, 30], diameter: 12, minimum: LEVEL[0], maximum: LEVEL[1], step: 0.5, unit: 'dB',
   scale: [[-60, 'OFF'], [-20, '-20'], [0, '0'], [10, '+10']], fmt: formatDecibels,
 });
 
@@ -42,34 +42,34 @@ export const masterKnob = (): PanelKnob => ({
 const centre = STRIP / 2;
 /** The panel of the M456B POSITION. */
 const positionPanel: Panel = {
-  w: STRIP, top: 128, bottom: 8, items: [
-    { kind: 'html', key: 'name', at: [centre, 121], w: 38 },
-    { kind: 'html', key: 'in', at: [centre, 110], w: 38 },
-    { kind: 'push', key: 'prev', label: 'the position before', at: [centre - 9, 96], d: 7, colour: 'black' },
-    { kind: 'text', at: [centre - 9, 89.5], s: 'BACK', size: 2.1 },
-    { kind: 'push', key: 'next', label: 'the next position', at: [centre + 9, 96], d: 7, colour: 'black' },
-    { kind: 'text', at: [centre + 9, 89.5], s: 'NEXT', size: 2.1 },
-    { ...levelKnob(), at: [centre, 67] }, { kind: 'text', at: [centre, 52.5], s: 'LEVEL', size: 2.1 },
+  width: STRIP, top: 128, bottom: 8, items: [
+    { kind: 'html', key: 'name', at: [centre, 121], width: 38 },
+    { kind: 'html', key: 'in', at: [centre, 110], width: 38 },
+    { kind: 'push', key: 'prev', label: 'the position before', at: [centre - 9, 96], diameter: 7, colour: 'black' },
+    { kind: 'text', at: [centre - 9, 89.5], text: 'BACK', size: 2.1 },
+    { kind: 'push', key: 'next', label: 'the next position', at: [centre + 9, 96], diameter: 7, colour: 'black' },
+    { kind: 'text', at: [centre + 9, 89.5], text: 'NEXT', size: 2.1 },
+    { ...levelKnob(), at: [centre, 67] }, { kind: 'text', at: [centre, 52.5], text: 'LEVEL', size: 2.1 },
     // PAN / PUSH / PICK, the three knobs of the M470F (user, 2026-12-09: "this needs the pan push pull controls").
     // PICK was PULL (user, 2026-12-10). The M456B of the places has them too.
     PAN_PUSH_PICK.pan, PAN_PUSH_PICK.push, PAN_PUSH_PICK.pull,
-    { kind: 'text', at: [centre - 12, 35], s: 'PAN', size: 1.9 }, { kind: 'text', at: [centre, 35], s: 'PUSH', size: 1.9 }, { kind: 'text', at: [centre + 12, 35], s: 'PICK', size: 1.9 },
+    { kind: 'text', at: [centre - 12, 35], text: 'PAN', size: 1.9 }, { kind: 'text', at: [centre, 35], text: 'PUSH', size: 1.9 }, { kind: 'text', at: [centre + 12, 35], text: 'PICK', size: 1.9 },
     { kind: 'led', label: 'the position has signal', at: [centre - 11, 24], colour: 'green', meter: 'sig' },
-    { kind: 'push', key: 'on', label: 'the position ON (off: it stands but is not heard)', at: [centre, 24], d: 8, colour: 'white' },
-    { kind: 'text', at: [centre, 16.5], s: 'ON', size: 2.1 },
+    { kind: 'push', key: 'on', label: 'the position ON (off: it stands but is not heard)', at: [centre, 24], diameter: 8, colour: 'white' },
+    { kind: 'text', at: [centre, 16.5], text: 'ON', size: 2.1 },
   ],
 };
 
 const [meterWidth, meterHeight] = vuSize(STRIP);
 /** The panel of the M477 RETURN. */
 const masterPanel: Panel = {
-  w: STRIP, top: 128, bottom: 8, items: [
-    { kind: 'vu', at: [centre - 7, 118 - meterHeight / 2], w: meterWidth, h: meterHeight, meter: 'out' },
+  width: STRIP, top: 128, bottom: 8, items: [
+    { kind: 'vu', at: [centre - 7, 118 - meterHeight / 2], width: meterWidth, height: meterHeight, meter: 'out' },
     ...FORMATS.flatMap((format, formatIndex) => [
-      { kind: 'push' as const, key: 'fmt', label: `FORMAT ${format}`, at: [centre + 11, 112 - formatIndex * 15] as [number, number], d: 7, colour: 'black' as const, value: formatIndex },
-      { kind: 'text' as const, at: [centre + 11, 105.8 - formatIndex * 15] as [number, number], s: format, size: 2.2 },
+      { kind: 'push' as const, key: 'fmt', label: `FORMAT ${format}`, at: [centre + 11, 112 - formatIndex * 15] as [number, number], diameter: 7, colour: 'black' as const, value: formatIndex },
+      { kind: 'text' as const, at: [centre + 11, 105.8 - formatIndex * 15] as [number, number], text: format, size: 2.2 },
     ]),
-    masterKnob(), { kind: 'text', at: [centre, 14.5], s: 'RETURN LEVEL', size: 2.1 },
+    masterKnob(), { kind: 'text', at: [centre, 14.5], text: 'RETURN LEVEL', size: 2.1 },
   ],
 };
 

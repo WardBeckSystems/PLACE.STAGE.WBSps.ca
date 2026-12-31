@@ -25,7 +25,7 @@
  * (stage.ts); the keys handed to `drawColumn` are the venue kit's (src/modules/venue/meter-column.ts).
  */
 
-import { demoOn, demoDb, demoOutDb, vuOf, drawColumn, litMask } from '../../../../src/modules/venue/meter-column';
+import { demoOn, demoDecibels, demoOutputDecibels, vuOf, drawColumn, litMask } from '../../../../src/modules/venue/meter-column';
 import { glowBox, textPicture, written, type TextBox } from '../../../../src/modules/venue/glow-pics';
 import { stage, positionName, tall, decibelsOf, formatDecibels, type Position, type Format } from './stage';
 
@@ -237,7 +237,7 @@ export class StageSet {
     for (const [name, speakerAcross, speakerDepth, channel] of SPEAKERS[shownMaster.format] ?? SPEAKERS['2.0']) {
       const depth = speakerDepth * DEPTH, across = speakerAcross * HALF_WIDTH, up = speakerDepth > 0.5 ? BACKDROP_HEIGHT * 0.72 : 1.3;
       const scale = this.pixelsPerMetre(depth), [screenHorizontal, screenVertical] = this.project([across, up, depth]), boxWidth = 0.7 * scale, boxHeight = 1.0 * scale;
-      const level = demoOn() ? demoOutDb(channel) : stage.online ? shownMaster.out_dbfs[channel] ?? -120 : -120, glow = Math.max(0, Math.min(1, (level + 50) / 50));
+      const level = demoOn() ? demoOutputDecibels(channel) : stage.online ? shownMaster.out_dbfs[channel] ?? -120 : -120, glow = Math.max(0, Math.min(1, (level + 50) / 50));
       // The glow shows only as its whole-pixel blur (glowBox), so a frame with the same blur is the same picture.
       said.push(name, screenHorizontal, screenVertical, boxWidth, boxHeight, Math.round(glow * 18 * pixelRatio), glow > 0);
       operations.push(() => {
@@ -259,7 +259,7 @@ export class StageSet {
       const radiusHorizontal = COLUMN_RADIUS * scale, radiusVertical = radiusHorizontal * Math.max(0.25, Math.min(0.6, (CAMERA_HEIGHT - baseUp) / (depth + CAMERA_DISTANCE)));
       this.hits.push({ positionNumber: position.n, baseHorizontal, baseVertical, topHorizontal, topVertical, radiusHorizontal, radiusVertical, pixelsPerMetre: scale });
       // DEMO (XTM src/modules/venue/meter-column.ts): a pretend event on each position.
-      const demo = demoOn(), hasSource = !!position.flow || demo, signal = demo ? demoDb(position.n) : loudest(position.dbfs);
+      const demo = demoOn(), hasSource = !!position.flow || demo, signal = demo ? demoDecibels(position.n) : loudest(position.dbfs);
       const live = (demo || (stage.online && !!position.flow)) && position.on && signal > LIVE_DECIBELS && position.level_db > -60;
       const body = !hasSource ? '' : !position.on ? palette.off : live ? palette.live : palette.legend;
       const picked = position.n === this.picked, column = hasSource && columnHeight > 0;
