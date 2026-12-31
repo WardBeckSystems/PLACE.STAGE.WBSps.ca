@@ -42,6 +42,7 @@ import { elmaKnobSvg } from '../../../../src/modules/insert-rack';
 import { wink } from '../../../../src/modules/wink';
 import { onPlacement } from '../../../../src/modules/venue/current';
 import { tapBase } from '../../../../src/core/tap-base';
+import { tapOrHold } from '../../../../src/core/tap-or-hold';
 import { racks } from '../../../../src/audio/engine/racks';
 import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../../../../src/views/xtm/lib/dot-select';
 import { escapeMarkup } from '../../../../src/core/escape-markup';
@@ -239,19 +240,18 @@ export class LoudspeakersView {
         if (zone) this.set(zone, { [setting]: !(zone[setting] ?? setting === 'lim') });
       }
     });
-    // TALK: held.
+    // TALK: on only while it is held, by a pointer or by Space / Enter (the console's one rule for held keys, XTM issue
+    // 405). A cancelled touch, a hidden page and a closed page let it go: TALK is never left on.
+    tapOrHold(this.element, (target) => {
+      const talkButton = target.closest<HTMLButtonElement>('[data-ls-talk]');
+      const zone = talkButton && !talkButton.disabled ? this.zones[+talkButton.dataset.lsTalk! - 1] : undefined;
+      if (!zone) return null;
+      // The zone is found again at each change: a poll during the hold makes the zones new.
+      return { name: `${this.key}/zone/${zone.n}/talk`, manner: 'hold_only', lit: false, turn: (on) => { const now = this.zones[zone.n - 1]; if (now) this.set(now, { talk: on }); } };
+    });
+    // A knob in the hand: the rack is not drawn again under it.
     this.element.addEventListener('pointerdown', (pointerEvent) => {
-      const talkButton = (pointerEvent.target as HTMLElement).closest<HTMLElement>('[data-ls-talk]');
-      if (!talkButton) { if ((pointerEvent.target as HTMLElement).closest('[data-ls-level], [data-ls-dim], [data-ls-thld], [data-ls-rls], [data-ls-rmst]')) this.held = true; return; }
-      const zone = this.zones[+talkButton.dataset.lsTalk! - 1];
-      if (!zone) return;
-      pointerEvent.preventDefault();
-      talkButton.setPointerCapture(pointerEvent.pointerId);
-      this.set(zone, { talk: true });
-      // Let go on each way that the finger leaves. A cancelled touch must not leave TALK on.
-      const letGo = () => { talkButton.removeEventListener('pointerup', letGo); talkButton.removeEventListener('pointercancel', letGo); this.set(zone, { talk: false }); };
-      talkButton.addEventListener('pointerup', letGo);
-      talkButton.addEventListener('pointercancel', letGo);
+      if ((pointerEvent.target as HTMLElement).closest('[data-ls-level], [data-ls-dim], [data-ls-thld], [data-ls-rls], [data-ls-rmst]')) this.held = true;
     });
     for (const eventName of ['pointerup', 'pointercancel'] as const) window.addEventListener(eventName, () => { this.held = false; });
     this.element.addEventListener('input', (inputEvent) => {
