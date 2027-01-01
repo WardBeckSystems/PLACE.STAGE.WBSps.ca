@@ -19,8 +19,7 @@ import { popOutKeyHtml } from '../../../../src/modules/venue/pop-out';
 import { PAN_PUSH_PICK, pushOfDepth } from '../../../../src/modules/venue/faces';
 import type { Panel, PanelKnob } from '../../../../src/modules/insert-rack';
 import { panelHtml, vuSize } from '../../../../src/modules/insert-rack';
-import { racks } from '../../../../src/audio/engine/racks';
-import { flowOptions } from '../../../../src/modules/flow-options';
+import { flowOptions, heldOption } from '../../../../src/modules/flow-options';
 import { stage, FORMATS, STAGE_MIXES, LEVEL, formatDecibels } from './stage';
 import { escapeMarkup } from '../../../../src/core/escape-markup';
 
@@ -82,7 +81,8 @@ function pick(positionNumber: number, current: string, label: string): string {
   // The options of the flows are made one time and shared by each picker. The picker holds only the picked one
   // until it opens (XTM (Ward-Beck XTM console) issue 65).
   const { attribute: attributes, options: options } = flowOptions('stage', (flow) => STAGE_MIXES.includes(flow.id), current);
-  const lost = current && !racks.flows.some((flow) => flow.id === current) ? `<option value="${escapeMarkup(current)}" selected>${escapeMarkup(label || current)}</option>` : '';
+  // a source that is not in the list stays picked: its name and GONE, never its id (src/modules/flow-options.ts, XTM issue 444)
+  const lost = heldOption('stage', current, label, 8, 2).option;
   return `<select class="ir-rx-pick"${attributes} data-st-input="${positionNumber}" data-dm-cols="8" data-dm-rows="2" aria-label="${escapeMarkup(`POSITION ${positionNumber} source`)}"${stage.online ? '' : ' disabled title="Start the Ward-Beck Audio Tap: it does the mixing"'}><option value="">${stage.online ? `POS ${positionNumber} —` : 'no TAP'}</option>${lost}${options}</select>`;
 }
 
